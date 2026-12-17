@@ -227,8 +227,10 @@ export default function SetupPage() {
                 <li>• Check browser console for detailed errors</li>
               </ul>
               <div className="mt-4 p-4 bg-dark-800/50 rounded text-xs text-dark-400">
-                <strong>Firebase Project ID:</strong> rahapremiumtz<br />
-                <strong>Project URL:</strong> https://console.firebase.google.com/project/rahapremiumtz
+                <strong>Firebase Project ID:</strong> {process.env.NEXT_PUBLIC_FIREBASE_PROJECT_ID || 'Not configured'}<br />
+                {process.env.NEXT_PUBLIC_FIREBASE_PROJECT_ID && (
+                  <><strong>Project URL:</strong> https://console.firebase.google.com/project/{process.env.NEXT_PUBLIC_FIREBASE_PROJECT_ID}</>
+                )}
               </div>
             </div>
           )}

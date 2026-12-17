@@ -8,10 +8,10 @@ interface AdultSiteContextValue {
 
 const AdultSiteContext = createContext<AdultSiteContextValue>({ isAdultSite: false });
 
-const ADULT_DOMAIN = process.env.NEXT_PUBLIC_ADULT_DOMAIN || 'adult.rahapremium.site';
+const ADULT_DOMAIN = process.env.NEXT_PUBLIC_ADULT_DOMAIN || '';
 
 function detectAdultSite(): boolean {
-  if (typeof window === 'undefined') return false;
+  if (typeof window === 'undefined' || !ADULT_DOMAIN) return false;
   const host = window.location.hostname.toLowerCase();
   const adult = ADULT_DOMAIN.split(':')[0].toLowerCase();
   return host === adult || host === `www.${adult}`;

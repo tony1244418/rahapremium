@@ -25,6 +25,7 @@ yarn-error.log*
 # Local env files
 .env*.local
 .env
+.env.production
 serviceAccountKey.json
 
 # Vercel
@@ -139,6 +140,31 @@ test_anon_update_sessions.mjs
 check-movies.js
 check-user-payments.js
 debug-user-subscription.js
+activate-all-valid-subscriptions.js
+check-duplicate-movies.mjs
+check-firebase-collections.js
+check-subscription-status.js
+check-user-now.js
+complete-latest-payment.js
+count-movies.js
+export-movies-simple.mjs
+export-supabase-movies.mjs
+export-supabase.js
+find-paid-no-subscription.js
+fix-subscription.js
+import-direct-to-firebase.mjs
+import-firestore.mjs
+import-movies-from-csv.mjs
+list-all-users.js
+scripts/add-admin-to-firestore.js
+scripts/add-admin.js
+scripts/remove-user-subscription.js
+scripts/seed-to-firebase.mjs
+scripts/sync-firestore-fields.mjs
+test-database-payments.js
+test-payment-completion.js
+test-payment-creation.js
+movies-to-import.json
 
 # Public HTML page containing an embedded key
 public/azam1.html

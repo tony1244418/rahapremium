@@ -1,7 +1,7 @@
 import fetch from 'node-fetch';
 
 // Firebase Configuration
-const FIREBASE_PROJECT_ID = 'rahacrone';
+const FIREBASE_PROJECT_ID = process.env.NEXT_PUBLIC_FIREBASE_PROJECT_ID || '';
 
 async function checkAdultMovies() {
   try {

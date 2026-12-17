@@ -4,12 +4,12 @@ import type { NextRequest } from 'next/server';
 const CANONICAL_HOST = process.env.NEXT_PUBLIC_CANONICAL_HOST || '';
 const APEX_HOST = process.env.NEXT_PUBLIC_APEX_HOST || '';
 
-// The adult-site domain. Falls back to an env var so it can be overridden per
-// deployment without a code change.
-const ADULT_DOMAIN = process.env.NEXT_PUBLIC_ADULT_DOMAIN || 'adult.rahapremium.site';
+// The adult-site domain, configured via environment variable.
+const ADULT_DOMAIN = process.env.NEXT_PUBLIC_ADULT_DOMAIN || '';
 
 /** True when a hostname belongs to the adult site. */
 function isAdultDomain(host: string): boolean {
+  if (!ADULT_DOMAIN) return false;
   const bare = host.split(':')[0].toLowerCase();
   const adultBare = ADULT_DOMAIN.split(':')[0].toLowerCase();
   return bare === adultBare || bare === `www.${adultBare}`;

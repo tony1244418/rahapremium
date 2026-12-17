@@ -3,7 +3,7 @@
 ## Prerequisites
 - Domain: **rahapremium.com** (already owned)
 - GitHub repo: https://github.com/tony1244418/rahapremium.git
-- Firebase project: rahacrone
+- Firebase project: `<your-firebase-project-id>`
 
 ## Option 1: Deploy to Vercel (Recommended - Easiest)
 
@@ -49,13 +49,13 @@ Go to Vercel Dashboard → Your Project → Settings → Environment Variables
 
 Add these variables (copy from `.env.production`):
 ```
-NEXT_PUBLIC_FIREBASE_API_KEY=AIzaSyAF4ppez6gkiZYNwBn-LMh97NeeYkZ6aQY
-NEXT_PUBLIC_FIREBASE_AUTH_DOMAIN=rahacrone.firebaseapp.com
-NEXT_PUBLIC_FIREBASE_PROJECT_ID=rahacrone
-NEXT_PUBLIC_FIREBASE_STORAGE_BUCKET=rahacrone.firebasestorage.app
-NEXT_PUBLIC_FIREBASE_MESSAGING_SENDER_ID=197453554994
-NEXT_PUBLIC_FIREBASE_APP_ID=1:197453554994:web:8770581f174f90a2e4e32b
-NEXT_PUBLIC_FIREBASE_MEASUREMENT_ID=G-TJGW944GVX
+NEXT_PUBLIC_FIREBASE_API_KEY=your_firebase_api_key_here
+NEXT_PUBLIC_FIREBASE_AUTH_DOMAIN=your-project.firebaseapp.com
+NEXT_PUBLIC_FIREBASE_PROJECT_ID=your-project-id
+NEXT_PUBLIC_FIREBASE_STORAGE_BUCKET=your-project.firebasestorage.app
+NEXT_PUBLIC_FIREBASE_MESSAGING_SENDER_ID=your_messaging_sender_id
+NEXT_PUBLIC_FIREBASE_APP_ID=your_firebase_app_id
+NEXT_PUBLIC_FIREBASE_MEASUREMENT_ID=your_measurement_id
 
 NEXT_PUBLIC_SITE_URL=https://www.rahapremium.com
 NEXT_PUBLIC_CANONICAL_HOST=www.rahapremium.com

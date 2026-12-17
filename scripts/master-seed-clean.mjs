@@ -1,6 +1,6 @@
-﻿import fs from 'fs';
+import fs from 'fs';
 
-const projectId = 'rahacrone';
+const projectId = process.env.NEXT_PUBLIC_FIREBASE_PROJECT_ID || '';
 
 function parseCSV(text) {
   const lines = [];

@@ -12,13 +12,13 @@ Add these environment variables in your Vercel dashboard:
 These are **public** variables (prefixed with `NEXT_PUBLIC_`) and will be exposed to the browser:
 
 ```
-NEXT_PUBLIC_FIREBASE_API_KEY=AIzaSyAhPycuMgy5XdsHMaiKABziUb948IMGfmk
-NEXT_PUBLIC_FIREBASE_AUTH_DOMAIN=rahapremiumtz.firebaseapp.com
-NEXT_PUBLIC_FIREBASE_PROJECT_ID=rahapremiumtz
-NEXT_PUBLIC_FIREBASE_STORAGE_BUCKET=rahapremiumtz.firebasestorage.app
-NEXT_PUBLIC_FIREBASE_MESSAGING_SENDER_ID=402825243066
-NEXT_PUBLIC_FIREBASE_APP_ID=1:402825243066:web:e6f667e58b3c5fe559d583
-NEXT_PUBLIC_FIREBASE_MEASUREMENT_ID=G-V1YF1E1KPM
+NEXT_PUBLIC_FIREBASE_API_KEY=your_firebase_api_key_here
+NEXT_PUBLIC_FIREBASE_AUTH_DOMAIN=your-project.firebaseapp.com
+NEXT_PUBLIC_FIREBASE_PROJECT_ID=your-project-id
+NEXT_PUBLIC_FIREBASE_STORAGE_BUCKET=your-project.firebasestorage.app
+NEXT_PUBLIC_FIREBASE_MESSAGING_SENDER_ID=your_messaging_sender_id
+NEXT_PUBLIC_FIREBASE_APP_ID=your_firebase_app_id
+NEXT_PUBLIC_FIREBASE_MEASUREMENT_ID=your_measurement_id
 ```
 
 **Note**: Currently these are hardcoded in `src/lib/firebase.ts`. Consider moving them to environment variables for better security.
@@ -137,12 +137,12 @@ Create a `.env.local` file in your project root:
 # .env.local (DO NOT COMMIT THIS FILE)
 
 # Firebase
-NEXT_PUBLIC_FIREBASE_API_KEY=AIzaSyAhPycuMgy5XdsHMaiKABziUb948IMGfmk
-NEXT_PUBLIC_FIREBASE_AUTH_DOMAIN=rahapremiumtz.firebaseapp.com
-NEXT_PUBLIC_FIREBASE_PROJECT_ID=rahapremiumtz
-NEXT_PUBLIC_FIREBASE_STORAGE_BUCKET=rahapremiumtz.firebasestorage.app
-NEXT_PUBLIC_FIREBASE_MESSAGING_SENDER_ID=402825243066
-NEXT_PUBLIC_FIREBASE_APP_ID=1:402825243066:web:e6f667e58b3c5fe559d583
+NEXT_PUBLIC_FIREBASE_API_KEY=your_firebase_api_key_here
+NEXT_PUBLIC_FIREBASE_AUTH_DOMAIN=your-project.firebaseapp.com
+NEXT_PUBLIC_FIREBASE_PROJECT_ID=your-project-id
+NEXT_PUBLIC_FIREBASE_STORAGE_BUCKET=your-project.firebasestorage.app
+NEXT_PUBLIC_FIREBASE_MESSAGING_SENDER_ID=your_messaging_sender_id
+NEXT_PUBLIC_FIREBASE_APP_ID=your_firebase_app_id
 
 # Payment
 CLICKPESA_API_KEY=your_clickpesa_api_key
@@ -161,13 +161,13 @@ Copy this entire block and paste into Vercel environment variables (one at a tim
 
 ### Firebase (Public - Client Side):
 ```
-NEXT_PUBLIC_FIREBASE_API_KEY=AIzaSyAhPycuMgy5XdsHMaiKABziUb948IMGfmk
-NEXT_PUBLIC_FIREBASE_AUTH_DOMAIN=rahapremiumtz.firebaseapp.com
-NEXT_PUBLIC_FIREBASE_PROJECT_ID=rahapremiumtz
-NEXT_PUBLIC_FIREBASE_STORAGE_BUCKET=rahapremiumtz.firebasestorage.app
-NEXT_PUBLIC_FIREBASE_MESSAGING_SENDER_ID=402825243066
-NEXT_PUBLIC_FIREBASE_APP_ID=1:402825243066:web:e6f667e58b3c5fe559d583
-NEXT_PUBLIC_FIREBASE_MEASUREMENT_ID=G-V1YF1E1KPM
+NEXT_PUBLIC_FIREBASE_API_KEY=your_firebase_api_key_here
+NEXT_PUBLIC_FIREBASE_AUTH_DOMAIN=your-project.firebaseapp.com
+NEXT_PUBLIC_FIREBASE_PROJECT_ID=your-project-id
+NEXT_PUBLIC_FIREBASE_STORAGE_BUCKET=your-project.firebasestorage.app
+NEXT_PUBLIC_FIREBASE_MESSAGING_SENDER_ID=your_messaging_sender_id
+NEXT_PUBLIC_FIREBASE_APP_ID=your_firebase_app_id
+NEXT_PUBLIC_FIREBASE_MEASUREMENT_ID=your_measurement_id
 ```
 
 ### Payment Gateways (Server Side):

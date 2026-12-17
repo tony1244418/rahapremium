@@ -9,7 +9,7 @@ The admin login is failing because the admin user needs to be created in **Fireb
 ### Step 1: Enable Email/Password Authentication in Firebase Console
 
 1. Go to [Firebase Console](https://console.firebase.google.com/)
-2. Select your project: **rahapremiumtz**
+2. Select your Firebase project
 3. Go to **Authentication** → **Sign-in method**
 4. Click on **Email/Password**
 5. Enable **Email/Password** (toggle it ON)
