@@ -33,6 +33,34 @@ export default function AdultContentPage() {
   const [genreFilter, setGenreFilter] = useState('all');
   const [activeSection, setActiveSection] = useState<AdultSection>('series');
   const [socialSettings, setSocialSettings] = useState<ControlCenterSettings | null>(null);
+  const [redirectingExternal, setRedirectingExternal] = useState(false);
+
+  const rawExternalAdultUrl = (process.env.NEXT_PUBLIC_ADULT_URL || '').trim();
+  const externalAdultUrl = rawExternalAdultUrl
+    ? rawExternalAdultUrl.startsWith('http://') || rawExternalAdultUrl.startsWith('https://')
+      ? rawExternalAdultUrl
+      : `https://${rawExternalAdultUrl}`
+    : '';
+
+  const isExternalRedirectTarget = () => {
+    if (!externalAdultUrl || typeof window === 'undefined') return false;
+    try {
+      const targetHost = new URL(externalAdultUrl).hostname.toLowerCase();
+      const currentHost = window.location.hostname.toLowerCase();
+      return targetHost !== currentHost;
+    } catch {
+      return false;
+    }
+  };
+
+  // Redirect to external 18+ website if configured via NEXT_PUBLIC_ADULT_URL
+  useEffect(() => {
+    if (isExternalRedirectTarget()) {
+      setRedirectingExternal(true);
+      window.location.href = externalAdultUrl;
+    }
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [externalAdultUrl]);
 
   // Redirect to home if the adult section is disabled by admin
   useEffect(() => {
@@ -42,10 +70,14 @@ export default function AdultContentPage() {
   }, [toggles.adultSectionEnabled, togglesLoading, router]);
 
   useEffect(() => {
+    if (isExternalRedirectTarget()) return;
     getControlCenterSettings().then(setSocialSettings).catch(console.error);
-  }, []);
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [externalAdultUrl]);
 
   useEffect(() => {
+    if (isExternalRedirectTarget()) return;
+
     // 1. Instant fetch from high-speed cached server API (sub-50ms)
     fetch('/api/content?type=adult')
       .then(r => r.json())
@@ -75,7 +107,7 @@ export default function AdultContentPage() {
       clearTimeout(timeout);
     };
   // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, []);
+  }, [externalAdultUrl]);
 
   const getSeriesList   = () => series;
   const getNgono        = () => movies.filter(m => m.isAdult === true && (!m.duration || m.duration < 30));
@@ -123,6 +155,16 @@ export default function AdultContentPage() {
       router.push(`/adult/watch/${item.id}`);
     }
   };
+
+  if (redirectingExternal) {
+    return (
+      <MainLayout>
+        <div className="container-mobile flex items-center justify-center min-h-96">
+          <Loading size="lg" text="Redirecting..." variant="bar" />
+        </div>
+      </MainLayout>
+    );
+  }
 
   if (loading) {
     return (

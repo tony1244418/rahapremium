@@ -46,13 +46,32 @@ export default function BottomNavigation() {
   // When empty, clicking the Live TV button does nothing.
   const liveTvUrl = process.env.NEXT_PUBLIC_LIVE_TV_URL || '';
 
+  // External 18+ URL from environment variable.
+  // When set, clicking the +18 button opens the external website in a new tab.
+  // When empty, falls back to the built-in /adult page.
+  const rawAdultUrl = (process.env.NEXT_PUBLIC_ADULT_URL || '').trim();
+  const adultUrl = rawAdultUrl
+    ? rawAdultUrl.startsWith('http://') || rawAdultUrl.startsWith('https://')
+      ? rawAdultUrl
+      : `https://${rawAdultUrl}`
+    : '';
+  const isAdultExternal = Boolean(adultUrl);
+
   const navItems = [
     { icon: Compass, label: t('home'), href: '/' },
     ...(liveTvEnabled
       ? [{ icon: Radio, label: 'Live TV', href: liveTvUrl, isLiveTV: true, isExternal: true }]
       : []),
     ...(shouldShowAdultIcon
-      ? [{ icon: AlertTriangle, label: t('adultContentShort'), href: '/adult', requireAuth: false, adultOnly: true, warning: true }]
+      ? [{
+          icon: AlertTriangle,
+          label: t('adultContentShort'),
+          href: isAdultExternal ? adultUrl : '/adult',
+          requireAuth: false,
+          adultOnly: true,
+          warning: true,
+          isExternal: isAdultExternal,
+        }]
       : []),
   ];
 
@@ -152,7 +171,7 @@ export default function BottomNavigation() {
             if (isExternal) {
               return (
                 <a
-                  key={item.href}
+                  key={`${item.label}-${item.href}`}
                   href={targetHref}
                   target="_blank"
                   rel="noopener noreferrer"

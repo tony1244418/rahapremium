@@ -47,13 +47,33 @@ export default function SideMenu({ isOpen, onClose }: SideMenuProps) {
   // When empty, clicking Live TV does nothing.
   const liveTvUrl = process.env.NEXT_PUBLIC_LIVE_TV_URL || '';
 
+  // External 18+ URL from environment variable.
+  // When set, clicking the +18 link opens the external website in a new tab.
+  // When empty, falls back to the built-in /adult page.
+  const rawAdultUrl = (process.env.NEXT_PUBLIC_ADULT_URL || '').trim();
+  const adultUrl = rawAdultUrl
+    ? rawAdultUrl.startsWith('http://') || rawAdultUrl.startsWith('https://')
+      ? rawAdultUrl
+      : `https://${rawAdultUrl}`
+    : '';
+  const isAdultExternal = Boolean(adultUrl);
+
   const menuItems = [
     { icon: Compass, label: t('home'), href: '/' },
     { icon: Clapperboard, label: t('movies'), href: '/movies' },
     { icon: MonitorPlay, label: t('series'), href: '/series' },
     { icon: Gamepad2, label: t('games'), href: '/games' },
     ...(liveTvEnabled ? [{ icon: Radio, label: 'Live TV', href: liveTvUrl, isLiveTV: true, isExternal: true }] : []),
-    ...(shouldShowAdultIcon ? [{ icon: AlertTriangle, label: t('adultContent'), href: '/adult', adultOnly: true, warning: true }] : []),
+    ...(shouldShowAdultIcon
+      ? [{
+          icon: AlertTriangle,
+          label: t('adultContent'),
+          href: isAdultExternal ? adultUrl : '/adult',
+          adultOnly: true,
+          warning: true,
+          isExternal: isAdultExternal,
+        }]
+      : []),
     { icon: CreditCard, label: t('subscriptions'), href: '/subscriptions' },
     { icon: Shield, label: t('admin'), href: '/admin', adminOnly: true },
     { icon: Settings, label: t('settings'), href: '/settings' },
@@ -188,7 +208,7 @@ export default function SideMenu({ isOpen, onClose }: SideMenuProps) {
                     if (isExternal) {
                       return (
                         <a
-                          key={item.href}
+                          key={`${item.label}-${item.href}`}
                           href={targetHref}
                           onClick={onClose}
                           target="_blank"
