@@ -16,6 +16,7 @@ import { useAuth } from '@/contexts/AuthContext';
 import { watchHistoryService } from '@/lib/userFeatures';
 import { downloadVideo, isDownloadableUrl as checkDownloadableUrl, getBestDownloadUrl } from '@/lib/videoDownloadUtils';
 import { incrementMovieViews } from '@/lib/content';
+import { DirectVideoPlayer } from './DirectVideoPlayer';
 
 interface GoogleDriveEmbedPlayerProps {
   isOpen: boolean;
@@ -396,31 +397,19 @@ export const GoogleDriveEmbedPlayer: React.FC<GoogleDriveEmbedPlayerProps> = ({
             </div>
           )}
 
-          {/* Player area: native <video> for direct files, <iframe> for embeds */}
+          {/* Player area: custom DirectVideoPlayer for direct files, <iframe> for embeds */}
           {!error && (
             <div className="relative w-full h-full">
               {isDirectVideoFile(videoUrl) ? (
-                <video
+                <DirectVideoPlayer
                   src={getEmbedUrl()}
                   poster={movie.thumbnailUrl || undefined}
-                  className="w-full h-full bg-black"
-                  controls
-                  autoPlay
-                  playsInline
-                  preload="metadata"
-                  crossOrigin="anonymous"
-                  controlsList="nodownload"
-                  onLoadedMetadata={handleIframeLoad}
-                  onCanPlay={handleIframeLoad}
-                  onLoadedData={handleIframeLoad}
+                  title={movie.title}
+                  isFullscreen={isFullscreen}
+                  onToggleFullscreen={toggleFullscreen}
+                  onReady={handleIframeLoad}
                   onError={handleIframeError}
-                  style={{
-                    touchAction: 'manipulation',
-                    WebkitTouchCallout: 'none',
-                  }}
-                >
-                  Your browser does not support the video tag.
-                </video>
+                />
               ) : (
                 <iframe
                   src={getEmbedUrl()}

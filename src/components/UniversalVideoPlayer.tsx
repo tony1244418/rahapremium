@@ -16,6 +16,7 @@ import { useAuth } from '@/contexts/AuthContext';
 import { watchHistoryService } from '@/lib/userFeatures';
 import { downloadVideo, isDownloadableUrl as checkDownloadableUrl, getBestDownloadUrl } from '@/lib/videoDownloadUtils';
 import { incrementMovieViews } from '@/lib/content';
+import { DirectVideoPlayer } from './DirectVideoPlayer';
 
 interface UniversalVideoPlayerProps {
   isOpen: boolean;
@@ -352,9 +353,9 @@ export const UniversalVideoPlayer: React.FC<UniversalVideoPlayerProps> = ({
     };
   }, [isLoading, error, isOpen, isVideoLoaded, user]);
 
-  // Keyboard shortcuts for iframe player
+  // Keyboard shortcuts for iframe player (DirectVideoPlayer manages its own keyboard shortcuts)
   useEffect(() => {
-    if (!isOpen) return;
+    if (!isOpen || isDirectVideoFile(videoUrl)) return;
 
     const handleKeyPress = (e: KeyboardEvent) => {
       // Only handle if not typing in an input
@@ -552,31 +553,19 @@ export const UniversalVideoPlayer: React.FC<UniversalVideoPlayerProps> = ({
             </div>
           )}
 
-          {/* Video Content - Native <video> for direct MP4/R2 files, <iframe> for embeds */}
+          {/* Video Content - Custom DirectVideoPlayer for direct MP4/R2 files, <iframe> for embeds */}
           {!error && (
             <div className="relative w-full h-full">
               {isDirectVideoFile(videoUrl) ? (
-                <video
+                <DirectVideoPlayer
                   src={getEmbedUrl()}
                   poster={movie.thumbnailUrl || undefined}
-                  className="w-full h-full bg-black"
-                  controls
-                  autoPlay
-                  playsInline
-                  preload="metadata"
-                  crossOrigin="anonymous"
-                  controlsList="nodownload"
-                  onLoadedMetadata={handleIframeLoad}
-                  onCanPlay={handleIframeLoad}
-                  onLoadedData={handleIframeLoad}
+                  title={movie.title}
+                  isFullscreen={isFullscreen}
+                  onToggleFullscreen={toggleFullscreen}
+                  onReady={handleIframeLoad}
                   onError={handleIframeError}
-                  style={{
-                    touchAction: 'manipulation',
-                    WebkitTouchCallout: 'none',
-                  }}
-                >
-                  Your browser does not support the video tag.
-                </video>
+                />
               ) : (
                 <iframe
                   ref={iframeRef}
