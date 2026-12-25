@@ -1,5 +1,5 @@
 import { NextRequest, NextResponse } from 'next/server';
-import { supabaseServer } from '@/lib/supabase-server';
+import { supabaseServer, getFirebaseAdminAuth } from '@/lib/supabase-server';
 import type { SubscriptionPackage } from '@/types';
 
 // Force this route to be treated as dynamic — never evaluated at build time.
@@ -170,10 +170,18 @@ export async function POST(request: NextRequest) {
       );
     }
 
+    let customToken: string | undefined;
+    try {
+      customToken = await getFirebaseAdminAuth().createCustomToken(userData.id, { role: 'user' });
+    } catch (tokenErr) {
+      console.error('QR claim custom token error:', tokenErr);
+    }
+
     return NextResponse.json({
       success: true,
       userId: userData.id,
       phoneNumber: userData.phone_number,
+      customToken,
     });
   } catch (error) {
     console.error('QR claim error:', error);

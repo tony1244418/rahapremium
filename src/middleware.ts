@@ -61,13 +61,13 @@ export function middleware(request: NextRequest) {
     return response;
   }
 
-  // Protected admin routes
-  if (pathname.startsWith('/admin') && pathname !== '/admin/login') {
+  // Protected admin routes (/vibe)
+  if (pathname.startsWith('/vibe') && pathname !== '/vibe/login') {
     return response;
   }
 
-  // Allow admin login page
-  if (pathname === '/admin/login') {
+  // Allow admin login page (/vibe/login)
+  if (pathname === '/vibe/login') {
     return response;
   }
 

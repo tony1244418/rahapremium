@@ -17,6 +17,7 @@ import {
 } from 'lucide-react';
 import { useLanguage } from '@/contexts/LanguageContext';
 import { useAuth } from '@/contexts/AuthContext';
+import { usePlatformControls } from '@/contexts/PlatformControlContext';
 import { getUserSubscriptionStatus, hasAccessToContent, hasPurchasedContent, isContentFree } from '@/lib/subscriptions';
 import { getMovieById } from '@/lib/content';
 import { Movie, SubscriptionPackage } from '@/types';
@@ -35,7 +36,8 @@ interface MovieDetailPageProps {
 
 export const MovieDetailPage: React.FC<MovieDetailPageProps> = ({ movieId }) => {
   const { t } = useLanguage();
-  const { user, refreshUserData } = useAuth();
+  const { user, adminUser, loading: authLoading, refreshUserData } = useAuth();
+  const { toggles: platformToggles, loading: togglesLoading } = usePlatformControls();
   const router = useRouter();
   const [movie, setMovie] = useState<Movie | null>(null);
   const [loading, setLoading] = useState(true);
@@ -43,17 +45,18 @@ export const MovieDetailPage: React.FC<MovieDetailPageProps> = ({ movieId }) => 
   const [showVideoPlayer, setShowVideoPlayer] = useState(false);
   const [isDownloading, setIsDownloading] = useState(false);
   const [freshContentAccesses, setFreshContentAccesses] = useState<string[]>(user?.contentAccesses || []);
-  const [refreshing, setRefreshing] = useState(true); // wait for fresh DB check before showing access UI
+  const [refreshing, setRefreshing] = useState(false);
   const searchParams = useSearchParams();
   const [autoPlay] = useState(searchParams.get('paid') === 'true');
 
   const subscriptionStatus = getUserSubscriptionStatus(user);
-  const free = movie ? isContentFree(movie) : false;
+  const free = movie ? (platformToggles.allContentFree || isContentFree(movie)) : false;
+  const requiresLoginForPaid = !!(movie && !free && !user && !adminUser);
   // If coming from payment page (?paid=true), treat as purchased regardless of stale user context
   const hasPurchased = autoPlay || (movie ? (freshContentAccesses.includes(movie.id) || (user?.contentAccesses || []).includes(movie.id)) : false);
   const isPerContentPurchase = !!(movie?.contentPurchaseEnabled) && !free && !hasPurchased;
-  const hasAccess = autoPlay || free || hasPurchased || hasAccessToContent(user, movie?.requiredPackages || []);
-  const hasContentAccess = autoPlay || free || hasPurchased || (!isPerContentPurchase && hasAccess);
+  const hasAccess = autoPlay || free || !!adminUser || hasPurchased || hasAccessToContent(user, movie?.requiredPackages || []);
+  const hasContentAccess = autoPlay || free || !!adminUser || hasPurchased || (!isPerContentPurchase && hasAccess);
 
   useEffect(() => {
     const fetchMovie = async () => {
@@ -90,26 +93,31 @@ export const MovieDetailPage: React.FC<MovieDetailPageProps> = ({ movieId }) => 
     }
   }, [movieId]);
 
-  // Refresh user data on mount once to pick up any post-payment access changes
+  // Enforce login ONLY when a movie is PAID (free movies open without login)
+  useEffect(() => {
+    if (!loading && !authLoading && !togglesLoading && movie && !free && !user && !adminUser) {
+      router.replace(`/auth?redirect=${encodeURIComponent(`/movies/${movie.id}`)}`);
+    }
+  }, [loading, authLoading, togglesLoading, movie, free, user, adminUser, router]);
+
+  // Refresh user data when a signed-in user opens a movie to pick up post-payment access changes
   useEffect(() => {
     const refreshAndFetch = async () => {
+      if (autoPlay || !user?.uid) {
+        setRefreshing(false);
+        return;
+      }
+      setRefreshing(true);
       try {
-        if (autoPlay) {
-          // Coming from payment page — access already confirmed there, skip long refresh
-          setRefreshing(false);
-          return;
-        }
         await refreshUserData();
-        if (user?.uid) {
-          const { supabase } = await import('@/lib/supabase');
-          const { data } = await supabase
-            .from('rahapremium_users')
-            .select('content_accesses')
-            .eq('id', user.uid)
-            .single();
-          if (data && (data as any).content_accesses) {
-            setFreshContentAccesses((data as any).content_accesses);
-          }
+        const { supabase } = await import('@/lib/supabase');
+        const { data } = await supabase
+          .from('rahapremium_users')
+          .select('content_accesses')
+          .eq('id', user.uid)
+          .single();
+        if (data && (data as any).content_accesses) {
+          setFreshContentAccesses((data as any).content_accesses);
         }
       } finally {
         setRefreshing(false);
@@ -117,7 +125,7 @@ export const MovieDetailPage: React.FC<MovieDetailPageProps> = ({ movieId }) => 
     };
     refreshAndFetch();
   // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, []);
+  }, [user?.uid]);
 
   // Auto-open player when arriving from payment and movie is ready
   useEffect(() => {
@@ -127,6 +135,10 @@ export const MovieDetailPage: React.FC<MovieDetailPageProps> = ({ movieId }) => 
   }, [autoPlay, movie, refreshing]);
 
   const handlePlay = () => {
+    if (requiresLoginForPaid) {
+      router.push(`/auth?redirect=${encodeURIComponent(`/movies/${movie?.id}`)}`);
+      return;
+    }
     if (isPerContentPurchase) {
       // Don't redirect to subscriptions — show buy prompt below
       return;
@@ -232,7 +244,7 @@ export const MovieDetailPage: React.FC<MovieDetailPageProps> = ({ movieId }) => 
     }
   };
 
-  if (loading || refreshing) {
+  if (loading || togglesLoading || refreshing || (movie && !free && (authLoading || (!user && !adminUser)))) {
     return (
       <div className="container-mobile flex items-center justify-center min-h-96">
         <div className="relative">
@@ -297,6 +309,13 @@ export const MovieDetailPage: React.FC<MovieDetailPageProps> = ({ movieId }) => 
 
           {/* Access Status */}
           {/* Access Status Badge */}
+          {free && (
+            <div className="absolute top-4 right-4">
+              <div className="bg-green-500/20 text-green-300 border border-green-500/30 px-3 py-1 rounded-full text-sm font-semibold backdrop-blur-sm">
+                FREE
+              </div>
+            </div>
+          )}
           {!hasAccess && !isPerContentPurchase && (
             <div className="absolute top-4 right-4">
               <div className="bg-red-500/20 text-red-400 px-3 py-1 rounded-full text-sm font-medium">

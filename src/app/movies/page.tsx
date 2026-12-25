@@ -2,12 +2,13 @@
 
 import React, { useState, useEffect } from 'react';
 import MainLayout from '@/components/MainLayout';
-import ProtectedRoute from '@/components/ProtectedRoute';
 import { useLanguage } from '@/contexts/LanguageContext';
 import { useAuth } from '@/contexts/AuthContext';
-import { Film, Play, Star, Clock, Users, Search, Filter, Grid, List } from 'lucide-react';
+import { usePlatformControls } from '@/contexts/PlatformControlContext';
+import { Film, Play, Star, Clock, Users, Search, Filter, Grid, List, Lock } from 'lucide-react';
 import { motion } from 'framer-motion';
 import { subscribeToMovies, formatDuration, getContentTypeColor } from '@/lib/content-management';
+import { isContentFree } from '@/lib/subscriptions';
 import { Movie } from '@/types';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
@@ -16,14 +17,26 @@ import { VideoThumbnail } from '@/components/VideoThumbnail';
 
 export default function MoviesPage() {
   const { t } = useLanguage();
-  const { user } = useAuth();
+  const { user, adminUser } = useAuth();
+  const { toggles: platformToggles } = usePlatformControls();
   const router = useRouter();
   const [movies, setMovies] = useState<Movie[]>([]);
   const [filteredMovies, setFilteredMovies] = useState<Movie[]>([]);
   const [loading, setLoading] = useState(true);
   const [searchQuery, setSearchQuery] = useState('');
   const [genreFilter, setGenreFilter] = useState('all');
+  const [languageFilter, setLanguageFilter] = useState<'all' | 'sw' | 'en'>('all');
   const [viewMode, setViewMode] = useState<'grid' | 'list'>('grid');
+
+  // Initialize language tab from ?lang=sw or ?lang=en
+  useEffect(() => {
+    if (typeof window !== 'undefined') {
+      const langParam = (new URLSearchParams(window.location.search).get('lang') || '').toLowerCase();
+      if (langParam === 'sw' || langParam === 'en') {
+        setLanguageFilter(langParam);
+      }
+    }
+  }, []);
 
   // Load movies from database
   useEffect(() => {
@@ -37,9 +50,22 @@ export default function MoviesPage() {
     return () => unsubscribe();
   }, []);
 
-  // Filter movies based on search and genre
+  // Filter movies based on language, search, and genre
   useEffect(() => {
     let filtered = [...movies];
+
+    // Language filter (Movie Zilizotafsiriwa vs English Movies)
+    if (languageFilter === 'sw') {
+      filtered = filtered.filter(movie => {
+        const lang = (movie.language || 'sw').trim().toLowerCase();
+        return lang !== 'en' && lang !== 'english';
+      });
+    } else if (languageFilter === 'en') {
+      filtered = filtered.filter(movie => {
+        const lang = (movie.language || '').trim().toLowerCase();
+        return lang === 'en' || lang === 'english';
+      });
+    }
 
     // Search filter
     if (searchQuery.trim()) {
@@ -59,7 +85,7 @@ export default function MoviesPage() {
     }
 
     setFilteredMovies(filtered);
-  }, [movies, searchQuery, genreFilter]);
+  }, [movies, searchQuery, genreFilter, languageFilter]);
 
   // Get unique genres for filter
   const genres = Array.from(new Set(movies.flatMap(movie => movie.genre)));
@@ -71,24 +97,21 @@ export default function MoviesPage() {
 
   if (loading) {
     return (
-      <ProtectedRoute allowAnonymousWhenFree>
-        <MainLayout>
-          <div className="container-mobile flex items-center justify-center min-h-96">
-            <div className="text-center">
-              <div className="relative">
-                <div className="absolute inset-0 water-ripple"></div>
-                <Loading size="lg" text="Loading movies..." variant="splash" />
-              </div>
+      <MainLayout>
+        <div className="container-mobile flex items-center justify-center min-h-96">
+          <div className="text-center">
+            <div className="relative">
+              <div className="absolute inset-0 water-ripple"></div>
+              <Loading size="lg" text="Loading movies..." variant="splash" />
             </div>
           </div>
-        </MainLayout>
-      </ProtectedRoute>
+        </div>
+      </MainLayout>
     );
   }
 
   return (
-    <ProtectedRoute allowAnonymousWhenFree>
-      <MainLayout>
+    <MainLayout>
         <div className="container-mobile space-y-8">
           {/* Header */}
           <div className="text-center py-6">
@@ -96,11 +119,40 @@ export default function MoviesPage() {
               <Film size={32} className="text-white" />
             </div>
             <h1 className="text-responsive-2xl font-bold text-gradient mb-2">
-              {t('movies')}
+              {languageFilter === 'sw'
+                ? t('translatedMovies')
+                : languageFilter === 'en'
+                  ? t('englishMovies')
+                  : t('movies')}
             </h1>
             <p className="text-responsive-base text-dark-300">
-              Discover amazing movies from East Africa
+              {languageFilter === 'sw'
+                ? 'Filamu zilizotafsiriwa kwa Kiswahili'
+                : languageFilter === 'en'
+                  ? 'Watch original English movies in HD'
+                  : 'Movie Zilizotafsiriwa & English Movies'}
             </p>
+          </div>
+
+          {/* Language Category Tabs */}
+          <div className="flex flex-wrap items-center justify-center gap-2">
+            {[
+              { id: 'all' as const, label: t('allMovies') },
+              { id: 'sw' as const, label: t('translatedMovies') },
+              { id: 'en' as const, label: t('englishMovies') },
+            ].map((tab) => (
+              <button
+                key={tab.id}
+                onClick={() => setLanguageFilter(tab.id)}
+                className={`px-4 py-2 rounded-full text-sm font-semibold transition-all duration-200 ${
+                  languageFilter === tab.id
+                    ? 'bg-primary-500 text-white shadow-lg shadow-primary-500/30'
+                    : 'bg-dark-800 text-dark-300 hover:bg-dark-700 hover:text-white border border-dark-600'
+                }`}
+              >
+                {tab.label}
+              </button>
+            ))}
           </div>
 
           {/* Search and Filters */}
@@ -162,8 +214,8 @@ export default function MoviesPage() {
                   : 'Try adjusting your search criteria'
                 }
               </p>
-              {user && (
-                <Link href="/admin" className="button-primary">
+              {adminUser && (
+                <Link href="/vibe" className="button-primary">
                   Admin Panel
                 </Link>
               )}
@@ -221,10 +273,24 @@ export default function MoviesPage() {
                     </div>
 
                     {/* Movie Info Overlay */}
-                    <div className="absolute top-2 left-2">
-                      <span className="text-xs bg-red-500/20 text-red-400 px-2 py-1 rounded">
-                        MOVIE
+                    <div className="absolute top-2 left-2 flex flex-col gap-1 items-start">
+                      <span className={`text-xs px-2 py-1 rounded font-semibold ${
+                        (movie.language || '').toLowerCase() === 'en'
+                          ? 'bg-blue-500/30 text-blue-200'
+                          : 'bg-yellow-500/30 text-yellow-200'
+                      }`}>
+                        {(movie.language || '').toLowerCase() === 'en' ? 'ENGLISH' : 'TAFSIRI'}
                       </span>
+                      {platformToggles.allContentFree || isContentFree(movie) ? (
+                        <span className="text-[10px] px-2 py-0.5 rounded font-bold bg-green-500/80 text-white shadow">
+                          FREE
+                        </span>
+                      ) : (
+                        <span className="text-[10px] px-2 py-0.5 rounded font-bold bg-amber-500/90 text-white shadow inline-flex items-center gap-1">
+                          <Lock size={10} />
+                          PAID
+                        </span>
+                      )}
                     </div>
                     <div className="absolute top-2 right-2">
                       <div className="flex items-center space-x-1 bg-black/50 rounded px-2 py-1">
@@ -310,6 +376,5 @@ export default function MoviesPage() {
           )}
         </div>
       </MainLayout>
-    </ProtectedRoute>
   );
 }

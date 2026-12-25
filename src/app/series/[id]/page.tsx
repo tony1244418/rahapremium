@@ -2,9 +2,9 @@
 
 import React, { useState, useEffect, use } from 'react';
 import MainLayout from '@/components/MainLayout';
-import ProtectedRoute from '@/components/ProtectedRoute';
 import { useLanguage } from '@/contexts/LanguageContext';
 import { useAuth } from '@/contexts/AuthContext';
+import { usePlatformControls } from '@/contexts/PlatformControlContext';
 import { Tv, Play, Star, Clock, Users, ArrowLeft, ChevronRight, ChevronDown } from 'lucide-react';
 import { motion, AnimatePresence } from 'framer-motion';
 import { getSeriesById } from '@/lib/content';
@@ -20,7 +20,8 @@ import { FormattedText } from '@/components/ui/FormattedText';
 
 export default function SeriesDetailPage({ params }: { params: Promise<{ id: string }> }) {
   const { t } = useLanguage();
-  const { user, refreshUserData } = useAuth();
+  const { user, adminUser, loading: authLoading, refreshUserData } = useAuth();
+  const { toggles: platformToggles, loading: togglesLoading } = usePlatformControls();
   const router = useRouter();
   const [series, setSeries] = useState<Series | null>(null);
   const [loading, setLoading] = useState(true);
@@ -29,13 +30,15 @@ export default function SeriesDetailPage({ params }: { params: Promise<{ id: str
   const [selectedEpisode, setSelectedEpisode] = useState<Episode | null>(null);
   const [isSeasonVideo, setIsSeasonVideo] = useState(false);
   const [freshContentAccesses, setFreshContentAccesses] = useState<string[]>(user?.contentAccesses || []);
-  const [refreshing, setRefreshing] = useState(true); // wait for fresh DB check before showing access UI
+  const [refreshing, setRefreshing] = useState(false);
   
   const searchParams = useSearchParams();
   const [autoPlay] = useState(searchParams.get('paid') === 'true');
 
   // Unwrap params
   const resolvedParams = use(params);
+
+  const free = series ? (platformToggles.allContentFree || isContentFree(series)) : false;
 
   // Load series data
   useEffect(() => {
@@ -61,34 +64,39 @@ export default function SeriesDetailPage({ params }: { params: Promise<{ id: str
     loadSeries();
   }, [resolvedParams.id]);
 
-  // Refresh user data on mount to pick up any post-payment access changes
+  // Enforce login ONLY when a series is PAID (free series open without login)
+  useEffect(() => {
+    if (!loading && !authLoading && !togglesLoading && series && !free && !user && !adminUser) {
+      router.replace(`/auth?redirect=${encodeURIComponent(`/series/${series.id}`)}`);
+    }
+  }, [loading, authLoading, togglesLoading, series, free, user, adminUser, router]);
+
+  // Refresh user data when signed in to pick up any post-payment access changes
   useEffect(() => {
     const refreshAndFetch = async () => {
+      if (autoPlay || !user?.uid) {
+        setRefreshing(false);
+        return;
+      }
+      setRefreshing(true);
       try {
-        if (autoPlay) {
-          // Coming from payment page — access already confirmed there, skip long refresh
-          setRefreshing(false);
-          return;
-        }
         await refreshUserData();
-        if (user?.uid) {
-          const { supabase } = await import('@/lib/supabase');
-          const { data } = await supabase
-            .from('rahapremium_users')
-            .select('content_accesses')
-            .eq('id', user.uid)
-            .single();
-          if (data && (data as any).content_accesses) {
-            setFreshContentAccesses((data as any).content_accesses);
-          }
+        const { supabase } = await import('@/lib/supabase');
+        const { data } = await supabase
+          .from('rahapremium_users')
+          .select('content_accesses')
+          .eq('id', user.uid)
+          .single();
+        if (data && (data as any).content_accesses) {
+          setFreshContentAccesses((data as any).content_accesses);
         }
       } finally {
-        setRefreshing(false); // done — now render with fresh data
+        setRefreshing(false);
       }
     };
     refreshAndFetch();
   // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, []);
+  }, [user?.uid]);
 
   const toggleSeasonExpansion = (seasonId: string) => {
     setExpandedSeasons(prev => {
@@ -104,13 +112,18 @@ export default function SeriesDetailPage({ params }: { params: Promise<{ id: str
 
   const handleEpisodePlay = (episode: Episode) => {
     const episodeAny = episode as any;
-    const alreadyPurchased = autoPlay || hasPurchasedContent(user, episode.id) || freshContentAccesses.includes(episode.id) || (series && freshContentAccesses.includes(series.id));
-    const free = isContentFree(episodeAny) || (episode.requiredPackages || []).length === 0;
+    const alreadyPurchased = autoPlay || !!adminUser || hasPurchasedContent(user, episode.id) || freshContentAccesses.includes(episode.id) || (series && freshContentAccesses.includes(series.id));
+    const epFree = platformToggles.allContentFree || isContentFree(episodeAny) || (episode.requiredPackages || []).length === 0;
 
     // If already purchased or free, play directly
-    if (alreadyPurchased || free) {
+    if (alreadyPurchased || epFree) {
       setIsSeasonVideo(false);
       setSelectedEpisode(episode);
+      return;
+    }
+
+    if (!user && !adminUser) {
+      router.push(`/auth?redirect=${encodeURIComponent(`/series/${series?.id}`)}`);
       return;
     }
 
@@ -134,11 +147,15 @@ export default function SeriesDetailPage({ params }: { params: Promise<{ id: str
   const handleSeasonPlay = (season: Season) => {
     const videoUrl = season.videoUrl || season.googleDriveUrl;
     if (videoUrl) {
-      const alreadyPurchased = autoPlay || (series ? (hasPurchasedContent(user, series.id) || freshContentAccesses.includes(series.id)) : false);
-      const free = isContentFree(series as any) || (!series?.requiredPackages?.length && !series?.contentPurchaseEnabled);
+      const alreadyPurchased = autoPlay || !!adminUser || (series ? (hasPurchasedContent(user, series.id) || freshContentAccesses.includes(series.id)) : false);
+      const seasonFree = platformToggles.allContentFree || isContentFree(series as any) || (!series?.requiredPackages?.length && !series?.contentPurchaseEnabled);
 
       // If already purchased or free, play directly
-      if (!alreadyPurchased && !free) {
+      if (!alreadyPurchased && !seasonFree) {
+        if (!user && !adminUser) {
+          router.push(`/auth?redirect=${encodeURIComponent(`/series/${series?.id}`)}`);
+          return;
+        }
         // If series has per-content purchase enabled, redirect to buy page
         if (series?.contentPurchaseEnabled) {
           router.push(`/pay?contentId=${series.id}&type=series`);
@@ -193,50 +210,45 @@ export default function SeriesDetailPage({ params }: { params: Promise<{ id: str
   // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [autoPlay, series, refreshing]);
 
-  if (loading || refreshing) {
+  if (loading || togglesLoading || refreshing || (series && !free && (authLoading || (!user && !adminUser)))) {
     return (
-      <ProtectedRoute allowAnonymousWhenFree>
-        <MainLayout>
-          <div className="container-mobile flex items-center justify-center min-h-96">
-            <div className="text-center">
-              <div className="relative">
-                <div className="absolute inset-0 water-ripple"></div>
-                <Loading size="lg" text="Loading series..." variant="splash" />
-              </div>
+      <MainLayout>
+        <div className="container-mobile flex items-center justify-center min-h-96">
+          <div className="text-center">
+            <div className="relative">
+              <div className="absolute inset-0 water-ripple"></div>
+              <Loading size="lg" text="Loading series..." variant="splash" />
             </div>
           </div>
-        </MainLayout>
-      </ProtectedRoute>
+        </div>
+      </MainLayout>
     );
   }
 
   if (error || !series) {
     return (
-      <ProtectedRoute allowAnonymousWhenFree>
-        <MainLayout>
-          <div className="container-mobile text-center py-12">
-            <div className="w-16 h-16 bg-red-500/20 rounded-full flex items-center justify-center mx-auto mb-4">
-              <Tv size={24} className="text-red-400" />
-            </div>
-            <h1 className="text-2xl font-bold text-dark-100 mb-2">
-              {error || 'Series Not Found'}
-            </h1>
-            <p className="text-dark-400 mb-6">
-              {error || 'The series you are looking for does not exist.'}
-            </p>
-            <Link href="/series" className="button-primary">
-              <ArrowLeft size={20} className="mr-2" />
-              Back to Series
-            </Link>
+      <MainLayout>
+        <div className="container-mobile text-center py-12">
+          <div className="w-16 h-16 bg-red-500/20 rounded-full flex items-center justify-center mx-auto mb-4">
+            <Tv size={24} className="text-red-400" />
           </div>
-        </MainLayout>
-      </ProtectedRoute>
+          <h1 className="text-2xl font-bold text-dark-100 mb-2">
+            {error || 'Series Not Found'}
+          </h1>
+          <p className="text-dark-400 mb-6">
+            {error || 'The series you are looking for does not exist.'}
+          </p>
+          <Link href="/series" className="button-primary">
+            <ArrowLeft size={20} className="mr-2" />
+            Back to Series
+          </Link>
+        </div>
+      </MainLayout>
     );
   }
 
   return (
-    <ProtectedRoute allowAnonymousWhenFree>
-      <MainLayout>
+    <MainLayout>
         <div className="container-mobile space-y-8">
           {/* Back Button */}
           <div className="flex items-center space-x-4">
@@ -527,6 +539,5 @@ export default function SeriesDetailPage({ params }: { params: Promise<{ id: str
           )}
         </AnimatePresence>
       </MainLayout>
-    </ProtectedRoute>
   );
 }

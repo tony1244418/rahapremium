@@ -413,8 +413,8 @@ export default function AdminSettingsPage() {
       },
       {
         key: 'allContentFree',
-        label: 'All Content Free',
-        description: 'Unlock all movies & series for everyone (no subscription or purchase needed)',
+        label: 'All Content Free (No Login)',
+        description: 'ON: all movies & series open free without login. OFF: free items open without login, paid items require login & payment.',
         icon: Zap
       }
     ],

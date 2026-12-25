@@ -2,6 +2,7 @@
 
 import React, { useState, useEffect, Suspense } from 'react';
 import { useAuth } from '@/contexts/AuthContext';
+import { signInFirebaseWithCustomToken } from '@/lib/supabase';
 import { useLanguage } from '@/contexts/LanguageContext';
 import { Phone, User, Loader2, CheckCircle, AlertCircle } from 'lucide-react';
 import { useRouter, useSearchParams } from 'next/navigation';
@@ -50,8 +51,11 @@ function AuthContent() {
       body: JSON.stringify({ token: qrToken, deviceId, deviceLabel: label }),
     })
       .then(r => r.json())
-      .then(data => {
+      .then(async data => {
         if (data.success) {
+          if (data.customToken) {
+            await signInFirebaseWithCustomToken(data.customToken).catch(() => {});
+          }
           localStorage.setItem('supabase_uid', data.userId);
           localStorage.setItem('supabase_phone', data.phoneNumber);
           setQrStatus('success');

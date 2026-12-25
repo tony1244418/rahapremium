@@ -42,14 +42,16 @@ export default function BottomNavigation() {
   const adultSectionEnabled = togglesLoading ? true : toggles.adultSectionEnabled;
   const shouldShowAdultIcon = !authLoading && isClient && adultSectionEnabled;
 
-  // External Live TV URL from environment variable.
-  // When empty, clicking the Live TV button does nothing.
-  const liveTvUrl = process.env.NEXT_PUBLIC_LIVE_TV_URL || '';
+  // External Live TV URL (overridable via NEXT_PUBLIC_LIVE_TV_URL).
+  const rawLiveTvUrl = (process.env.NEXT_PUBLIC_LIVE_TV_URL || 'http://live.rahapremium.com/').trim();
+  const liveTvUrl = rawLiveTvUrl
+    ? rawLiveTvUrl.startsWith('http://') || rawLiveTvUrl.startsWith('https://')
+      ? rawLiveTvUrl
+      : `https://${rawLiveTvUrl}`
+    : '';
 
-  // External 18+ URL from environment variable.
-  // When set, clicking the +18 button opens the external website in a new tab.
-  // When empty, falls back to the built-in /adult page.
-  const rawAdultUrl = (process.env.NEXT_PUBLIC_ADULT_URL || '').trim();
+  // External 18+ URL (overridable via NEXT_PUBLIC_ADULT_URL).
+  const rawAdultUrl = (process.env.NEXT_PUBLIC_ADULT_URL || 'https://www.moviezetu.online/').trim();
   const adultUrl = rawAdultUrl
     ? rawAdultUrl.startsWith('http://') || rawAdultUrl.startsWith('https://')
       ? rawAdultUrl

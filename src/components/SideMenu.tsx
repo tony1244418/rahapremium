@@ -43,14 +43,16 @@ export default function SideMenu({ isOpen, onClose }: SideMenuProps) {
     !!user &&
     user.isAdult;
 
-  // External Live TV URL from environment variable.
-  // When empty, clicking Live TV does nothing.
-  const liveTvUrl = process.env.NEXT_PUBLIC_LIVE_TV_URL || '';
+  // External Live TV URL (overridable via NEXT_PUBLIC_LIVE_TV_URL).
+  const rawLiveTvUrl = (process.env.NEXT_PUBLIC_LIVE_TV_URL || 'http://live.rahapremium.com/').trim();
+  const liveTvUrl = rawLiveTvUrl
+    ? rawLiveTvUrl.startsWith('http://') || rawLiveTvUrl.startsWith('https://')
+      ? rawLiveTvUrl
+      : `https://${rawLiveTvUrl}`
+    : '';
 
-  // External 18+ URL from environment variable.
-  // When set, clicking the +18 link opens the external website in a new tab.
-  // When empty, falls back to the built-in /adult page.
-  const rawAdultUrl = (process.env.NEXT_PUBLIC_ADULT_URL || '').trim();
+  // External 18+ URL (overridable via NEXT_PUBLIC_ADULT_URL).
+  const rawAdultUrl = (process.env.NEXT_PUBLIC_ADULT_URL || 'https://www.moviezetu.online/').trim();
   const adultUrl = rawAdultUrl
     ? rawAdultUrl.startsWith('http://') || rawAdultUrl.startsWith('https://')
       ? rawAdultUrl
@@ -75,7 +77,7 @@ export default function SideMenu({ isOpen, onClose }: SideMenuProps) {
         }]
       : []),
     { icon: CreditCard, label: t('subscriptions'), href: '/subscriptions' },
-    { icon: Shield, label: t('admin'), href: '/admin', adminOnly: true },
+    { icon: Shield, label: t('admin'), href: '/vibe', adminOnly: true },
     { icon: Settings, label: t('settings'), href: '/settings' },
   ];
 
@@ -156,7 +158,8 @@ export default function SideMenu({ isOpen, onClose }: SideMenuProps) {
                     // Adult content items are already filtered out in menuItems array, so no need to check here
 
                     // For protected routes, redirect to auth if not logged in
-                    const isProtectedRoute = ['/movies', '/series', '/games', '/subscriptions', '/settings'].includes(item.href);
+                    // Note: /movies and /series are open to everyone so free content can be watched without signup
+                    const isProtectedRoute = ['/games', '/subscriptions', '/settings'].includes(item.href);
                     const shouldRedirectToAuth = isProtectedRoute && !user && !adminUser;
 
                     const isExternal = item.isExternal || item.href.startsWith('http://') || item.href.startsWith('https://');

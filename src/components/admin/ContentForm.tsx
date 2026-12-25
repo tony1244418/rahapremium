@@ -1,9 +1,11 @@
 'use client';
 
 import React, { useState, useEffect } from 'react';
-import { X, Upload, Image as ImageIcon, Calendar, Clock, Star, Tag, Globe, Shield, DollarSign, ToggleLeft, ToggleRight } from 'lucide-react';
+import { X, Upload, Image as ImageIcon, Calendar, Clock, Star, Tag, Globe, Shield, DollarSign, ToggleLeft, ToggleRight, Lock, Unlock } from 'lucide-react';
 import { motion, AnimatePresence } from 'framer-motion';
 import { ImageUploadInput } from '@/components/ui/ImageUploadInput';
+import { R2VideoUploadInput } from '@/components/ui/R2VideoUploadInput';
+import { usePlatformControls } from '@/contexts/PlatformControlContext';
 import { Movie, Series, Story, SubscriptionPackage } from '@/types';
 
 interface ContentFormProps {
@@ -26,6 +28,7 @@ const GENRES = [
 const VIDEO_QUALITIES = ['SD', 'HD', 'FHD', '4K'];
 
 export default function ContentForm({ isOpen, onClose, onSubmit, type, editData, loading = false }: ContentFormProps) {
+  const { toggles: platformToggles } = usePlatformControls();
   const [formData, setFormData] = useState<any>({});
   const [errors, setErrors] = useState<Record<string, string>>({});
   const [isSubmitting, setIsSubmitting] = useState(false);
@@ -40,7 +43,7 @@ export default function ContentForm({ isOpen, onClose, onSubmit, type, editData,
         description: '',
         thumbnailUrl: '',
         genre: [],
-        language: 'en',
+        language: 'sw',
         requiredPackages: [],
         isActive: true,
         isAdult: false,
@@ -173,6 +176,32 @@ export default function ContentForm({ isOpen, onClose, onSubmit, type, editData,
     }
   };
 
+  const isPaidAccessOn =
+    (Array.isArray(formData.requiredPackages) && formData.requiredPackages.length > 0) ||
+    !!formData.contentPurchaseEnabled;
+
+  const handlePaidAccessToggle = () => {
+    if (isPaidAccessOn) {
+      // Switch to FREE (no login needed)
+      setFormData((prev: any) => ({
+        ...prev,
+        requiredPackages: [],
+        contentPurchaseEnabled: false,
+        contentPrice: 0,
+        contentPurchasePackages: [],
+      }));
+    } else {
+      // Switch to PAID (login & subscription/purchase required)
+      setFormData((prev: any) => ({
+        ...prev,
+        requiredPackages:
+          Array.isArray(prev.requiredPackages) && prev.requiredPackages.length > 0
+            ? prev.requiredPackages
+            : [...SUBSCRIPTION_PACKAGES],
+      }));
+    }
+  };
+
   const handleCastChange = (value: string) => {
     const cast = value.split(',').map(name => name.trim()).filter(name => name);
     handleInputChange('cast', cast);
@@ -223,14 +252,14 @@ export default function ContentForm({ isOpen, onClose, onSubmit, type, editData,
                 </div>
 
                 <div>
-                  <label className="form-label">Language</label>
+                  <label className="form-label">Movie Category / Language</label>
                   <select
-                    value={formData.language || 'en'}
+                    value={formData.language || 'sw'}
                     onChange={(e) => handleInputChange('language', e.target.value)}
                     className="form-input"
                   >
-                    <option value="en">English</option>
-                    <option value="sw">Swahili</option>
+                    <option value="sw">Swahili — Movie Zilizotafsiriwa</option>
+                    <option value="en">English — English Movies</option>
                   </select>
                 </div>
               </div>
@@ -372,117 +401,84 @@ export default function ContentForm({ isOpen, onClose, onSubmit, type, editData,
               {errors.genre && <p className="text-red-400 text-sm">{errors.genre}</p>}
             </div>
 
-            {/* Subscription Packages */}
-            <div className="space-y-4">
-              <h4 className="text-lg font-semibold text-dark-100 flex items-center space-x-2">
-                <Shield size={20} />
-                <span>Required Subscription Packages <span className="text-xs font-normal text-dark-400">(leave empty = free for everyone)</span></span>
-              </h4>
-              <div className="grid grid-cols-2 md:grid-cols-3 gap-2">
-                {SUBSCRIPTION_PACKAGES.map((pkg) => (
-                  <button
-                    key={pkg}
-                    type="button"
-                    onClick={() => handlePackageToggle(pkg)}
-                    className={`p-3 rounded-lg text-sm transition-colors ${
-                      formData.requiredPackages?.includes(pkg)
-                        ? 'bg-primary-500 text-white'
-                        : 'bg-dark-700 text-dark-300 hover:bg-dark-600'
+            {/* Paid / Free Access Mode (Login Requirement Control) */}
+            <div
+              className={`rounded-xl border p-4 space-y-4 transition-colors ${
+                isPaidAccessOn
+                  ? 'border-amber-500/40 bg-amber-500/5'
+                  : 'border-green-500/40 bg-green-500/5'
+              }`}
+            >
+              <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                <div className="flex items-start space-x-3">
+                  <div
+                    className={`w-10 h-10 rounded-lg flex items-center justify-center flex-shrink-0 ${
+                      isPaidAccessOn
+                        ? 'bg-amber-500/20 text-amber-300'
+                        : 'bg-green-500/20 text-green-300'
                     }`}
                   >
-                    {pkg}
-                  </button>
-                ))}
-              </div>
-              {errors.requiredPackages && <p className="text-red-400 text-sm">{errors.requiredPackages}</p>}
-            </div>
+                    {isPaidAccessOn ? <Lock size={20} /> : <Unlock size={20} />}
+                  </div>
+                  <div>
+                    <h4 className="text-base font-bold text-dark-100">
+                      Paid Content (Login &amp; Payment Required)
+                    </h4>
+                    <p className="text-xs text-dark-300 mt-0.5">
+                      {isPaidAccessOn
+                        ? 'ON — Visitors MUST log in and have a subscription or buy this content to watch.'
+                        : 'OFF — This content is FREE. Anyone can watch and download immediately without logging in.'}
+                    </p>
+                  </div>
+                </div>
 
-            {/* Per-Content Purchase */}
-            <div className="space-y-4">
-              <div className="flex items-center justify-between">
-                <h4 className="text-lg font-semibold text-dark-100 flex items-center space-x-2">
-                  <DollarSign size={20} />
-                  <span>Per-Content Purchase</span>
-                </h4>
                 <button
                   type="button"
-                  onClick={() => handleInputChange('contentPurchaseEnabled', !formData.contentPurchaseEnabled)}
-                  className={`flex items-center space-x-2 px-3 py-1.5 rounded-full text-sm font-medium transition-all duration-200 ${
-                    formData.contentPurchaseEnabled
-                      ? 'bg-green-500/20 text-green-400 border border-green-500/40'
-                      : 'bg-dark-700 text-dark-400 border border-dark-600'
+                  onClick={handlePaidAccessToggle}
+                  aria-pressed={isPaidAccessOn}
+                  className={`flex items-center space-x-2 px-4 py-2 rounded-full text-sm font-semibold transition-all duration-200 flex-shrink-0 ${
+                    isPaidAccessOn
+                      ? 'bg-amber-500/20 text-amber-200 border border-amber-500/40 hover:bg-amber-500/30'
+                      : 'bg-green-500/20 text-green-200 border border-green-500/40 hover:bg-green-500/30'
                   }`}
                 >
-                  {formData.contentPurchaseEnabled
-                    ? <><ToggleRight size={18} /> <span>Enabled</span></>
-                    : <><ToggleLeft size={18} /> <span>Disabled</span></>}
+                  {isPaidAccessOn ? (
+                    <>
+                      <ToggleRight size={20} className="text-amber-300" />
+                      <span>PAID (Login ON)</span>
+                    </>
+                  ) : (
+                    <>
+                      <ToggleLeft size={20} className="text-green-300" />
+                      <span>FREE (No Login)</span>
+                    </>
+                  )}
                 </button>
               </div>
 
-              {formData.contentPurchaseEnabled && (
-                <div className="bg-dark-800/60 border border-dark-600 rounded-xl p-4 space-y-4">
-                  <p className="text-xs text-dark-400">
-                    Turn ON to control access per content item:<br />
-                    • <strong className="text-green-400">Price = 0 + No packages</strong> → <strong>FREE</strong> for everyone<br />
-                    • <strong className="text-yellow-400">Price &gt; 0 + No packages</strong> → Anyone can purchase directly<br />
-                    • <strong className="text-primary-400">Packages selected</strong> → Only those subscribers can access/purchase
-                  </p>
+              {platformToggles.allContentFree && (
+                <div className="rounded-lg border border-blue-500/30 bg-blue-500/10 px-3 py-2 text-xs text-blue-200">
+                  Note: Global <strong>All Content Free</strong> mode is currently ON. Even items marked Paid will open without login until you turn <strong>Paid Content Requires Login &amp; Payment</strong> back ON.
+                </div>
+              )}
 
-                  {/* Price & Days */}
-                  <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-                    <div>
-                      <label className="form-label">Content Price (TZS)</label>
-                      <div className="flex items-center bg-dark-700 border border-dark-500 rounded-lg overflow-hidden focus-within:border-primary-500 transition-colors">
-                        <span className="px-3 py-3 bg-dark-600 text-yellow-400 text-sm font-bold border-r border-dark-500 whitespace-nowrap">TZS</span>
-                        <input
-                          type="number"
-                          value={formData.contentPrice === 0 ? '' : formData.contentPrice}
-                          onChange={(e) => handleInputChange('contentPrice', parseInt(e.target.value) || 0)}
-                          className="flex-1 px-4 py-3 bg-transparent text-white text-base font-medium placeholder-dark-400 focus:outline-none [appearance:textfield] [&::-webkit-outer-spin-button]:appearance-none [&::-webkit-inner-spin-button]:appearance-none"
-                          placeholder="0"
-                          min="0"
-                        />
-                      </div>
-                      <p className="text-xs text-dark-500 mt-1">Price the user pays to unlock this content (0 = free)</p>
-                    </div>
-
-                    <div>
-                      <label className="form-label">Access Duration (days)</label>
-                      <div className="flex items-center bg-dark-700 border border-dark-500 rounded-lg overflow-hidden focus-within:border-primary-500 transition-colors">
-                        <input
-                          type="number"
-                          value={formData.contentPriceDays === 0 ? '' : formData.contentPriceDays}
-                          onChange={(e) => handleInputChange('contentPriceDays', parseInt(e.target.value) || 1)}
-                          className="flex-1 px-4 py-3 bg-transparent text-white text-base font-medium placeholder-dark-400 focus:outline-none [appearance:textfield] [&::-webkit-outer-spin-button]:appearance-none [&::-webkit-inner-spin-button]:appearance-none"
-                          placeholder="30"
-                          min="1"
-                        />
-                        <span className="px-3 py-3 bg-dark-600 text-blue-400 text-sm font-bold border-l border-dark-500">days</span>
-                      </div>
-                      <p className="text-xs text-dark-500 mt-1">How many days the user can access this content after purchase</p>
-                    </div>
-                  </div>
-
-                  {/* Which packages can buy */}
-                  <div>
-                    <label className="form-label">Eligible Packages (must be subscribed to one of these to purchase)</label>
-                    <div className="grid grid-cols-2 md:grid-cols-3 gap-2 mt-2">
+              {isPaidAccessOn && (
+                <div className="space-y-5 pt-2 border-t border-white/10">
+                  {/* Subscription Packages */}
+                  <div className="space-y-3">
+                    <h5 className="text-sm font-semibold text-dark-100 flex items-center space-x-2">
+                      <Shield size={16} />
+                      <span>Required Subscription Packages <span className="text-xs font-normal text-dark-400">(select packages that unlock this item)</span></span>
+                    </h5>
+                    <div className="grid grid-cols-2 md:grid-cols-3 gap-2">
                       {SUBSCRIPTION_PACKAGES.map((pkg) => (
                         <button
                           key={pkg}
                           type="button"
-                          onClick={() => {
-                            const current = formData.contentPurchasePackages || [];
-                            handleInputChange(
-                              'contentPurchasePackages',
-                              current.includes(pkg)
-                                ? current.filter((p: string) => p !== pkg)
-                                : [...current, pkg]
-                            );
-                          }}
+                          onClick={() => handlePackageToggle(pkg)}
                           className={`p-3 rounded-lg text-sm transition-colors ${
-                            formData.contentPurchasePackages?.includes(pkg)
-                              ? 'bg-green-600 text-white'
+                            formData.requiredPackages?.includes(pkg)
+                              ? 'bg-primary-500 text-white'
                               : 'bg-dark-700 text-dark-300 hover:bg-dark-600'
                           }`}
                         >
@@ -490,9 +486,107 @@ export default function ContentForm({ isOpen, onClose, onSubmit, type, editData,
                         </button>
                       ))}
                     </div>
-                    <p className="text-xs text-dark-500 mt-2">
-                      <strong className="text-green-400">Leave empty</strong> = anyone can purchase without a subscription. Select packages to restrict purchase to subscribers only.
-                    </p>
+                    {errors.requiredPackages && <p className="text-red-400 text-sm">{errors.requiredPackages}</p>}
+                  </div>
+
+                  {/* Per-Content Purchase */}
+                  <div className="space-y-4">
+                    <div className="flex items-center justify-between">
+                      <h5 className="text-sm font-semibold text-dark-100 flex items-center space-x-2">
+                        <DollarSign size={16} />
+                        <span>Per-Content Purchase (Pay per Movie/Series)</span>
+                      </h5>
+                      <button
+                        type="button"
+                        onClick={() => handleInputChange('contentPurchaseEnabled', !formData.contentPurchaseEnabled)}
+                        className={`flex items-center space-x-2 px-3 py-1.5 rounded-full text-sm font-medium transition-all duration-200 ${
+                          formData.contentPurchaseEnabled
+                            ? 'bg-green-500/20 text-green-400 border border-green-500/40'
+                            : 'bg-dark-700 text-dark-400 border border-dark-600'
+                        }`}
+                      >
+                        {formData.contentPurchaseEnabled
+                          ? <><ToggleRight size={18} /> <span>Enabled</span></>
+                          : <><ToggleLeft size={18} /> <span>Disabled</span></>}
+                      </button>
+                    </div>
+
+                    {formData.contentPurchaseEnabled && (
+                      <div className="bg-dark-800/60 border border-dark-600 rounded-xl p-4 space-y-4">
+                        <p className="text-xs text-dark-400">
+                          • <strong className="text-green-400">Price = 0</strong> → treated as <strong>FREE</strong> (no login needed)<br />
+                          • <strong className="text-yellow-400">Price &gt; 0 + No packages</strong> → Logged-in users can purchase directly<br />
+                          • <strong className="text-primary-400">Packages selected</strong> → Only those subscribers can access/purchase
+                        </p>
+
+                        {/* Price & Days */}
+                        <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+                          <div>
+                            <label className="form-label">Content Price (TZS)</label>
+                            <div className="flex items-center bg-dark-700 border border-dark-500 rounded-lg overflow-hidden focus-within:border-primary-500 transition-colors">
+                              <span className="px-3 py-3 bg-dark-600 text-yellow-400 text-sm font-bold border-r border-dark-500 whitespace-nowrap">TZS</span>
+                              <input
+                                type="number"
+                                value={formData.contentPrice === 0 ? '' : formData.contentPrice}
+                                onChange={(e) => handleInputChange('contentPrice', parseInt(e.target.value) || 0)}
+                                className="flex-1 px-4 py-3 bg-transparent text-white text-base font-medium placeholder-dark-400 focus:outline-none [appearance:textfield] [&::-webkit-outer-spin-button]:appearance-none [&::-webkit-inner-spin-button]:appearance-none"
+                                placeholder="0"
+                                min="0"
+                              />
+                            </div>
+                            <p className="text-xs text-dark-500 mt-1">Price the user pays to unlock this content (0 = free)</p>
+                          </div>
+
+                          <div>
+                            <label className="form-label">Access Duration (days)</label>
+                            <div className="flex items-center bg-dark-700 border border-dark-500 rounded-lg overflow-hidden focus-within:border-primary-500 transition-colors">
+                              <input
+                                type="number"
+                                value={formData.contentPriceDays === 0 ? '' : formData.contentPriceDays}
+                                onChange={(e) => handleInputChange('contentPriceDays', parseInt(e.target.value) || 1)}
+                                className="flex-1 px-4 py-3 bg-transparent text-white text-base font-medium placeholder-dark-400 focus:outline-none [appearance:textfield] [&::-webkit-outer-spin-button]:appearance-none [&::-webkit-inner-spin-button]:appearance-none"
+                                placeholder="30"
+                                min="1"
+                              />
+                              <span className="px-3 py-3 bg-dark-600 text-blue-400 text-sm font-bold border-l border-dark-500">days</span>
+                            </div>
+                            <p className="text-xs text-dark-500 mt-1">How many days the user can access this content after purchase</p>
+                          </div>
+                        </div>
+
+                        {/* Which packages can buy */}
+                        <div>
+                          <label className="form-label">Eligible Packages (must be subscribed to one of these to purchase)</label>
+                          <div className="grid grid-cols-2 md:grid-cols-3 gap-2 mt-2">
+                            {SUBSCRIPTION_PACKAGES.map((pkg) => (
+                              <button
+                                key={pkg}
+                                type="button"
+                                onClick={() => {
+                                  const current = formData.contentPurchasePackages || [];
+                                  handleInputChange(
+                                    'contentPurchasePackages',
+                                    current.includes(pkg)
+                                      ? current.filter((p: string) => p !== pkg)
+                                      : [...current, pkg]
+                                  );
+                                }}
+                                className={`p-3 rounded-lg text-sm transition-colors ${
+                                  formData.contentPurchasePackages?.includes(pkg)
+                                    ? 'bg-green-600 text-white'
+                                    : 'bg-dark-700 text-dark-300 hover:bg-dark-600'
+                                }`}
+                              >
+                                {pkg}
+                              </button>
+                            ))}
+                          </div>
+                          <p className="text-xs text-dark-500 mt-2">
+                            <strong className="text-green-400">Leave empty</strong> = anyone can purchase without a subscription. Select packages to restrict purchase to subscribers only.
+                          </p>
+                        </div>
+                      </div>
+                    )}
                   </div>
                 </div>
               )}
@@ -505,6 +599,15 @@ export default function ContentForm({ isOpen, onClose, onSubmit, type, editData,
                   <Clock size={20} />
                   <span>Movie Details</span>
                 </h4>
+
+                {/* Direct Cloudflare R2 Video Uploader */}
+                <R2VideoUploadInput
+                  category={formData.language === 'en' ? 'en' : 'sw'}
+                  onUploadComplete={({ videoUrl, downloadUrl }) => {
+                    handleInputChange('videoUrl', videoUrl);
+                    handleInputChange('downloadUrl', downloadUrl);
+                  }}
+                />
 
                 <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
                   <div>
@@ -530,6 +633,7 @@ export default function ContentForm({ isOpen, onClose, onSubmit, type, editData,
                         <strong>Supported Video URL Formats:</strong>
                       </p>
                       <ul className="text-xs text-blue-200/80 space-y-1 ml-4 list-disc">
+                        <li><strong>Cloudflare R2 (Recommended):</strong> Use the uploader above or paste <code className="bg-dark-800 px-1 rounded">https://pub-....r2.dev/movies/....mp4</code></li>
                         <li><strong>Bunny.net (MediaDelivery):</strong> <code className="bg-dark-800 px-1 rounded">https://iframe.mediadelivery.net/play/LIBRARY_ID/VIDEO_ID</code></li>
                         <li><strong>Google Drive:</strong> <code className="bg-dark-800 px-1 rounded">https://drive.google.com/file/d/FILE_ID/view</code></li>
                         <li><strong>YouTube:</strong> <code className="bg-dark-800 px-1 rounded">https://youtube.com/watch?v=VIDEO_ID</code></li>
@@ -537,7 +641,7 @@ export default function ContentForm({ isOpen, onClose, onSubmit, type, editData,
                         <li><strong>Direct MP4:</strong> <code className="bg-dark-800 px-1 rounded">https://example.com/video.mp4</code></li>
                       </ul>
                       <p className="text-xs text-blue-200/80 mt-2">
-                        <strong>Recommended:</strong> Use Bunny.net (MediaDelivery) iframe URLs for best performance and quality.
+                        <strong>Tip:</strong> Cloudflare R2 direct MP4 uploads stream natively with instant seeking and zero egress fees.
                       </p>
                     </div>
 

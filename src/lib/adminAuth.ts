@@ -38,24 +38,40 @@ export async function verifyAdminRequest(request: NextRequest): Promise<NextResp
 
   const adminSupabase = getAdminSupabase();
 
-  // Validate the token with Supabase Auth
+  // Validate the token with Firebase Admin Auth
   const { data: { user }, error: authError } = await adminSupabase.auth.getUser(token);
 
-  if (authError || !user || !user.email) {
+  if (authError || !user || (!user.id && !user.email)) {
     return NextResponse.json(
       { error: 'Unauthorized: invalid session' },
       { status: 401 }
     );
   }
 
-  // Confirm the authenticated user is an active admin
-  const { data: admin, error: adminError } = await adminSupabase
-    .from('admins')
-    .select('id, is_active')
-    .eq('email', user.email)
-    .single();
+  // Confirm the authenticated user is an active admin (lookup by UID first, then email)
+  let admin: any = null;
+  if (user.id) {
+    const byId = await adminSupabase
+      .from('admins')
+      .select('id, is_active')
+      .eq('id', user.id)
+      .maybeSingle();
+    if (!byId.error && byId.data) {
+      admin = byId.data;
+    }
+  }
+  if (!admin && user.email) {
+    const byEmail = await adminSupabase
+      .from('admins')
+      .select('id, is_active')
+      .eq('email', user.email)
+      .maybeSingle();
+    if (!byEmail.error && byEmail.data) {
+      admin = byEmail.data;
+    }
+  }
 
-  if (adminError || !admin || (admin as any).is_active === false) {
+  if (!admin || admin.is_active === false) {
     return NextResponse.json(
       { error: 'Unauthorized: not an active administrator' },
       { status: 401 }

@@ -5,6 +5,7 @@ import ContentForm from '@/components/admin/ContentForm';
 import { useLanguage } from '@/contexts/LanguageContext';
 import { useAuth } from '@/contexts/AuthContext';
 import { usePlatformControls } from '@/contexts/PlatformControlContext';
+import { updateAdminToggleSetting } from '@/lib/admin-settings';
 import { adminFetch } from '@/lib/api-client';
 import { 
   Film, 
@@ -31,7 +32,12 @@ import {
   DollarSign,
   ArrowUpCircle,
   ChevronUp,
-  ChevronDown
+  ChevronDown,
+  Lock,
+  Unlock,
+  ToggleLeft,
+  ToggleRight,
+  ShieldCheck
 } from 'lucide-react';
 import { motion, AnimatePresence } from 'framer-motion';
 import { 
@@ -62,7 +68,16 @@ import {
 import SeasonsManager from '@/components/admin/SeasonsManager';
 import GameForm from '@/components/admin/GameForm';
 import { Loading } from '@/components/ui/Loading';
-import { Movie, Series, Game } from '@/types';
+import { Movie, Series, Game, SubscriptionPackage } from '@/types';
+
+const DEFAULT_PAID_PACKAGES: SubscriptionPackage[] = ['FEDHA', 'CHUMA', 'DHAHABU', 'ALMASI', 'MALKIA'];
+
+const isItemMarkedPaid = (item: Movie | Series): boolean => {
+  if (item.contentPurchaseEnabled) {
+    return !!(item.contentPrice && item.contentPrice > 0);
+  }
+  return !!(item.requiredPackages && item.requiredPackages.length > 0);
+};
 
 type ContentItem = Movie | Series | Game;
 
@@ -133,11 +148,18 @@ const formatRelativeFutureTime = (date: Date | null) => {
 export default function AdminContentPage() {
   const { t } = useLanguage();
   const { adminUser } = useAuth();
-  const { toggles: platformToggles } = usePlatformControls();
+  const {
+    toggles: platformToggles,
+    loading: platformTogglesLoading,
+    isToggleSaving,
+    setToggleSaving
+  } = usePlatformControls();
   const [activeTab, setActiveTab] = useState<'movies' | 'series' | 'games'>('movies');
   const [viewMode, setViewMode] = useState<'grid' | 'list'>('grid');
   const [searchQuery, setSearchQuery] = useState('');
   const [filterStatus, setFilterStatus] = useState<'all' | 'active' | 'inactive' | 'draft'>('all');
+  const [filterAccess, setFilterAccess] = useState<'all' | 'free' | 'paid'>('all');
+  const [accessNotice, setAccessNotice] = useState<string | null>(null);
   
   // Data states
   const [movies, setMovies] = useState<Movie[]>([]);
@@ -380,8 +402,82 @@ export default function AdminContentPage() {
                          ('description' in item ? item.description.toLowerCase().includes(searchQuery.toLowerCase()) : false);
     const matchesStatus = filterStatus === 'all' || 
                          (filterStatus === 'active' ? item.isActive : !item.isActive);
-    return matchesSearch && matchesStatus;
+    let matchesAccess = true;
+    if (filterAccess !== 'all' && activeTab !== 'games') {
+      const paid = isItemMarkedPaid(item as Movie | Series);
+      matchesAccess = filterAccess === 'paid' ? paid : !paid;
+    }
+    return matchesSearch && matchesStatus && matchesAccess;
   });
+
+  // Global toggle: Paid Content Requires Login & Payment (inverse of allContentFree)
+  const paidGateActive = !platformToggles.allContentFree;
+  const globalGateBusy = platformTogglesLoading || isToggleSaving('allContentFree');
+
+  const handleToggleGlobalPaidGate = async () => {
+    if (globalGateBusy) return;
+    const nextAllContentFree = !platformToggles.allContentFree;
+    setToggleSaving('allContentFree');
+    setError(null);
+    setAccessNotice(null);
+    try {
+      await updateAdminToggleSetting('allContentFree', nextAllContentFree, adminUser?.uid ?? null);
+      setAccessNotice(
+        nextAllContentFree
+          ? 'All movies & series are now FREE (no login needed for any content).'
+          : 'Paid content gate is ON: free items open without login, paid items require login & payment.'
+      );
+    } catch (err) {
+      console.error('Error toggling paid content gate:', err);
+      setError('Failed to update Paid Content Login Gate setting.');
+    } finally {
+      setToggleSaving(null);
+    }
+  };
+
+  // Per-item toggle: switch a single Movie or Series between FREE (No Login) and PAID (Login Required)
+  const handleToggleItemPaid = async (item: Movie | Series, contentType: 'movie' | 'series') => {
+    const currentlyPaid = isItemMarkedPaid(item);
+    const makePaid = !currentlyPaid;
+
+    setActionLoading(`access-${item.id}`);
+    setError(null);
+    setAccessNotice(null);
+
+    try {
+      const updates: Partial<Movie & Series> = makePaid
+        ? {
+            requiredPackages: item.requiredPackages?.length ? item.requiredPackages : [...DEFAULT_PAID_PACKAGES],
+          }
+        : {
+            requiredPackages: [],
+            contentPurchaseEnabled: false,
+            contentPrice: 0,
+            contentPurchasePackages: [],
+          };
+
+      const result =
+        contentType === 'movie'
+          ? await updateMovie(item.id, updates)
+          : await updateSeries(item.id, updates);
+
+      if (!result.success) {
+        setError(result.error || 'Failed to update content access setting');
+      } else {
+        setAccessNotice(
+          makePaid
+            ? `"${item.title}" is now PAID (Login & Payment required).`
+            : `"${item.title}" is now FREE (Opens without login).`
+        );
+        await refreshCurrentTab();
+      }
+    } catch (err) {
+      console.error('Error toggling item paid state:', err);
+      setError('Failed to update content access setting');
+    } finally {
+      setActionLoading(null);
+    }
+  };
 
   const handleAddContent = () => {
     setEditingItem(null);
@@ -655,6 +751,98 @@ export default function AdminContentPage() {
             </div>
           </div>
 
+          {/* Paid Content Login & Access Control */}
+          <div
+            className={`glass-effect rounded-xl p-4 border transition-colors ${
+              paidGateActive
+                ? 'border-amber-500/40 bg-amber-500/5'
+                : 'border-green-500/40 bg-green-500/5'
+            }`}
+          >
+            <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">
+              <div className="flex items-start space-x-3">
+                <div
+                  className={`w-11 h-11 rounded-xl flex items-center justify-center flex-shrink-0 ${
+                    paidGateActive
+                      ? 'bg-amber-500/20 text-amber-300'
+                      : 'bg-green-500/20 text-green-300'
+                  }`}
+                >
+                  {paidGateActive ? <Lock size={22} /> : <Unlock size={22} />}
+                </div>
+                <div className="space-y-1">
+                  <div className="flex flex-wrap items-center gap-2">
+                    <h2 className="text-sm sm:text-base font-bold text-dark-100">
+                      Paid Content Requires Login &amp; Payment
+                    </h2>
+                    <span
+                      className={`text-xs font-bold px-2.5 py-0.5 rounded-full ${
+                        paidGateActive
+                          ? 'bg-amber-500/20 text-amber-300 border border-amber-500/30'
+                          : 'bg-green-500/20 text-green-300 border border-green-500/30'
+                      }`}
+                    >
+                      {paidGateActive ? 'ON — Paid Needs Login' : 'OFF — All Content Free'}
+                    </span>
+                  </div>
+                  <p className="text-xs sm:text-sm text-dark-300">
+                    {paidGateActive
+                      ? 'FREE movies/series open immediately with no login. PAID movies/series require login & subscription/purchase. Use the switch on each card below to mark any movie FREE or PAID.'
+                      : 'Global override is active: ALL movies & series currently open FREE without login (even items marked Paid below). Turn ON to enforce login on Paid content.'}
+                  </p>
+                  <div className="flex flex-wrap items-center gap-3 pt-1 text-xs text-dark-400">
+                    <span className="inline-flex items-center gap-1 text-green-400">
+                      <Unlock size={12} />
+                      {movies.filter((m) => !isItemMarkedPaid(m)).length} Free movie{movies.filter((m) => !isItemMarkedPaid(m)).length === 1 ? '' : 's'}
+                    </span>
+                    <span className="inline-flex items-center gap-1 text-amber-400">
+                      <Lock size={12} />
+                      {movies.filter((m) => isItemMarkedPaid(m)).length} Paid movie{movies.filter((m) => isItemMarkedPaid(m)).length === 1 ? '' : 's'}
+                    </span>
+                    <span className="inline-flex items-center gap-1 text-blue-300">
+                      <ShieldCheck size={12} />
+                      Changes apply live to all users
+                    </span>
+                  </div>
+                </div>
+              </div>
+
+              <button
+                type="button"
+                onClick={handleToggleGlobalPaidGate}
+                disabled={globalGateBusy}
+                aria-pressed={paidGateActive}
+                className={`flex items-center justify-center space-x-2 px-4 py-2.5 rounded-xl font-semibold text-sm transition-all duration-200 flex-shrink-0 disabled:opacity-60 disabled:cursor-not-allowed ${
+                  paidGateActive
+                    ? 'bg-amber-500/20 hover:bg-amber-500/30 text-amber-200 border border-amber-500/40'
+                    : 'bg-green-500/20 hover:bg-green-500/30 text-green-200 border border-green-500/40'
+                }`}
+              >
+                {globalGateBusy ? (
+                  <RefreshCw size={18} className="animate-spin" />
+                ) : paidGateActive ? (
+                  <ToggleRight size={24} className="text-amber-300" />
+                ) : (
+                  <ToggleLeft size={24} className="text-green-300" />
+                )}
+                <span>{paidGateActive ? 'Paid Login: ON' : 'All Free: ON'}</span>
+              </button>
+            </div>
+
+            {accessNotice && (
+              <div className="mt-3 pt-3 border-t border-white/10 flex items-center justify-between text-xs text-primary-200">
+                <span>{accessNotice}</span>
+                <button
+                  type="button"
+                  onClick={() => setAccessNotice(null)}
+                  className="text-dark-400 hover:text-dark-100 ml-3"
+                >
+                  <X size={14} />
+                </button>
+              </div>
+            )}
+          </div>
+
           {/* Auto Content Sync Status */}
           <div className="glass-effect rounded-lg p-4 space-y-3 sm:space-y-0 sm:flex sm:items-start sm:justify-between">
             <div className="flex-1 space-y-3">
@@ -789,7 +977,18 @@ export default function AdminContentPage() {
                   placeholder={t('searchContent')}
                 />
               </div>
-              <div className="flex gap-2">
+              <div className="flex flex-wrap gap-2">
+                {activeTab !== 'games' && (
+                  <select
+                    value={filterAccess}
+                    onChange={(e) => setFilterAccess(e.target.value as typeof filterAccess)}
+                    className="bg-dark-800 border border-dark-600 rounded-lg px-4 py-3 text-dark-100"
+                  >
+                    <option value="all">All Access</option>
+                    <option value="free">Free (No Login)</option>
+                    <option value="paid">Paid (Login Required)</option>
+                  </select>
+                )}
                 <select
                   value={filterStatus}
                   onChange={(e) => setFilterStatus(e.target.value as typeof filterStatus)}
@@ -865,10 +1064,19 @@ export default function AdminContentPage() {
                           <Play size={32} className="text-dark-500" />
                         </div>
                       </div>
-                      <div className="absolute top-2 left-2">
+                      <div className="absolute top-2 left-2 flex items-center gap-1.5">
                         <span className={`text-xs px-2 py-1 rounded ${typeColor}`}>
                           {getContentTypeIcon(contentType)} {contentType.toUpperCase()}
                         </span>
+                        {contentType === 'movie' && (
+                          <span className={`text-xs px-2 py-1 rounded font-semibold ${
+                            ((item as Movie).language || '').toLowerCase() === 'en'
+                              ? 'bg-blue-500/30 text-blue-200'
+                              : 'bg-yellow-500/30 text-yellow-200'
+                          }`}>
+                            {((item as Movie).language || '').toLowerCase() === 'en' ? 'ENGLISH' : 'TAFSIRI'}
+                          </span>
+                        )}
                       </div>
                       <div className="absolute top-2 right-2">
                         <span className={`text-xs px-2 py-1 rounded ${
@@ -948,6 +1156,64 @@ export default function AdminContentPage() {
                           <span>{item.views.toLocaleString()}</span>
                         </div>
                       </div>
+
+                      {/* Per-content Free vs Paid (Login Required) ON/OFF switch */}
+                      {contentType !== 'game' && (() => {
+                        const mediaItem = item as Movie | Series;
+                        const itemPaid = isItemMarkedPaid(mediaItem);
+                        const isTogglingAccess = actionLoading === `access-${item.id}`;
+                        const priceText =
+                          mediaItem.contentPurchaseEnabled && mediaItem.contentPrice
+                            ? `TZS ${mediaItem.contentPrice.toLocaleString()}`
+                            : null;
+                        return (
+                          <div className="mb-3 pt-2.5 border-t border-dark-700/60 flex items-center justify-between gap-2">
+                            <div className="min-w-0">
+                              <span
+                                className={`inline-flex items-center gap-1 text-[11px] font-bold px-2 py-0.5 rounded-full ${
+                                  itemPaid
+                                    ? 'bg-amber-500/20 text-amber-300 border border-amber-500/30'
+                                    : 'bg-green-500/20 text-green-300 border border-green-500/30'
+                                }`}
+                              >
+                                {itemPaid ? <Lock size={11} /> : <Unlock size={11} />}
+                                {itemPaid ? 'PAID • Login' : 'FREE • No Login'}
+                              </span>
+                              {itemPaid && priceText && (
+                                <p className="text-[11px] text-amber-300/80 mt-0.5 truncate">{priceText}</p>
+                              )}
+                              {itemPaid && !paidGateActive && (
+                                <p className="text-[10px] text-green-400/90 mt-0.5">Unlocked (All Free ON)</p>
+                              )}
+                            </div>
+                            <button
+                              type="button"
+                              onClick={() => handleToggleItemPaid(mediaItem, contentType)}
+                              disabled={isTogglingAccess}
+                              aria-pressed={itemPaid}
+                              title={
+                                itemPaid
+                                  ? 'Turn OFF Paid mode (make FREE — no login needed)'
+                                  : 'Turn ON Paid mode (require Login & Payment)'
+                              }
+                              className={`flex items-center gap-1.5 px-2.5 py-1 rounded-lg text-xs font-semibold transition-all duration-200 disabled:opacity-50 ${
+                                itemPaid
+                                  ? 'bg-amber-500/15 hover:bg-amber-500/25 text-amber-200 border border-amber-500/40'
+                                  : 'bg-dark-800 hover:bg-dark-700 text-dark-200 border border-dark-600'
+                              }`}
+                            >
+                              {isTogglingAccess ? (
+                                <RefreshCw size={14} className="animate-spin" />
+                              ) : itemPaid ? (
+                                <ToggleRight size={18} className="text-amber-400" />
+                              ) : (
+                                <ToggleLeft size={18} className="text-dark-400" />
+                              )}
+                              <span>{itemPaid ? 'Paid ON' : 'Paid OFF'}</span>
+                            </button>
+                          </div>
+                        );
+                      })()}
 
                       <div className="flex items-center justify-between text-xs text-dark-500">
                         <span>{new Date(item.createdAt).toLocaleDateString()}</span>

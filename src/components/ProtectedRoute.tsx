@@ -38,7 +38,7 @@ export default function ProtectedRoute({
     if (!loading && !anonymousAllowed) {
       const redirectUrl = pathname !== '/' ? `?redirect=${encodeURIComponent(pathname)}` : '';
       if (requireAdmin && !adminUser) {
-        router.push(`/admin/login${redirectUrl}`);
+        router.push(`/vibe/login${redirectUrl}`);
       } else if (!requireAdmin && !user && !adminUser) {
         router.push(`/auth${redirectUrl}`);
       }

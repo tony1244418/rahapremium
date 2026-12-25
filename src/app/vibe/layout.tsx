@@ -8,7 +8,7 @@ import ProtectedRoute from '@/components/ProtectedRoute';
 export default function AdminRouteLayout({ children }: { children: React.ReactNode }) {
   const pathname = usePathname();
 
-  if (pathname === '/admin/login') {
+  if (pathname === '/vibe/login') {
     return <>{children}</>;
   }
 

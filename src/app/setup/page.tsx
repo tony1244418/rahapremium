@@ -203,7 +203,7 @@ export default function SetupPage() {
                         <a href="/auth" className="button-primary flex-1 text-center">
                           Go to Login
                         </a>
-                        <a href="/admin" className="button-secondary flex-1 text-center">
+                        <a href="/vibe" className="button-secondary flex-1 text-center">
                           Admin Panel
                         </a>
                       </div>

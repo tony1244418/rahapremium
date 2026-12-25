@@ -8,6 +8,12 @@
  */
 import { initializeApp, getApps } from 'firebase/app';
 import {
+  getAuth,
+  signInWithEmailAndPassword,
+  signInWithCustomToken,
+  signOut as firebaseSignOut,
+} from 'firebase/auth';
+import {
   initializeFirestore,
   getFirestore,
   collection,
@@ -40,7 +46,16 @@ const firebaseConfig = {
 
 // Avoid re-initializing if already done
 const app = getApps().length > 0 ? getApps()[0] : initializeApp(firebaseConfig);
-const db = getFirestore(app);
+let db: ReturnType<typeof getFirestore>;
+try {
+  db = initializeFirestore(app, { experimentalForceLongPolling: true });
+} catch {
+  db = getFirestore(app);
+}
+export const firebaseAuth = getAuth(app);
+export const signInFirebaseWithCustomToken = (customToken: string) =>
+  signInWithCustomToken(firebaseAuth, customToken);
+export const signOutFirebaseAuth = () => firebaseSignOut(firebaseAuth);
 
 // Strip undefined values from data structures before passing to Firestore
 function sanitizeForFirestore<T>(data: T): T {
@@ -309,9 +324,18 @@ class FirestoreQueryBuilder {
         return { data: results.length === 1 ? results[0] : results, error: null };
       }
 
-      // UPDATE — apply to all matching docs
+      // UPDATE — apply to all matching docs (direct doc ID fast-path when filtering solely by id)
       if (this._updateData) {
         const cleanUpdate = sanitizeForFirestore(this._updateData);
+        const idWhere = this._wheres.find(w => w.field === 'id' && w.op === '==');
+        if (idWhere && typeof idWhere.value === 'string' && this._wheres.length === 1) {
+          const docRef = doc(db, this._collection, idWhere.value);
+          const docSnap = await getDoc(docRef);
+          if (docSnap.exists()) {
+            await updateDoc(docRef, cleanUpdate);
+            return { data: { id: docSnap.id, ...docSnap.data(), ...cleanUpdate }, error: null };
+          }
+        }
         const q = this.buildQuery();
         const snapshot = await getDocs(q as Query<DocumentData>);
         const updates = snapshot.docs.map(d => updateDoc(d.ref, cleanUpdate));
@@ -476,6 +500,16 @@ const authFacade = {
   },
 
   getSession: async () => {
+    if (firebaseAuth.currentUser) {
+      try {
+        const idToken = await firebaseAuth.currentUser.getIdToken();
+        if (currentAuthSession) {
+          currentAuthSession = { ...currentAuthSession, access_token: idToken };
+        }
+      } catch {
+        // Keep existing session token if token refresh fails offline
+      }
+    }
     return {
       data: { session: currentAuthSession },
       error: null
@@ -491,18 +525,78 @@ const authFacade = {
 
   signInWithPassword: async ({ email, password }: { email: string; password?: string }) => {
     try {
-      // Find admin record in Firestore admins collection
-      const q = query(collection(db, 'admins'), where('email', '==', email), firestoreLimit(1));
-      const snap = await getDocs(q);
-
-      if (snap.empty) {
+      if (!email || !password) {
         return { data: { user: null, session: null }, error: { message: 'Invalid login credentials' } };
       }
 
-      const adminDoc = snap.docs[0];
-      const adminData = { id: adminDoc.id, ...adminDoc.data() } as any;
+      // 1. Primary path: verify against server-side ENV admin credentials (/api/admin/login)
+      if (typeof window !== 'undefined') {
+        const res = await fetch('/api/admin/login', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ username: email.trim(), password }),
+        });
+
+        const payload = await res.json().catch(() => ({}));
+        if (res.ok && payload?.success && payload?.customToken && payload?.admin) {
+          const cred = await signInWithCustomToken(firebaseAuth, payload.customToken);
+          const idToken = await cred.user.getIdToken(true);
+          const adminData = payload.admin;
+
+          const user = {
+            id: adminData.id,
+            email: adminData.email,
+            user_metadata: { display_name: adminData.display_name }
+          };
+
+          const session = {
+            access_token: idToken,
+            token_type: 'bearer',
+            user
+          };
+
+          currentAuthSession = session;
+          localStorage.setItem('supabase_auth_session', JSON.stringify(session));
+          authListeners.forEach(cb => cb('SIGNED_IN', session));
+
+          return {
+            data: { user, session },
+            error: null
+          };
+        }
+
+        // If credentials failed against ENV login and input isn't an email, reject immediately
+        if (!email.includes('@')) {
+          return {
+            data: { user: null, session: null },
+            error: { message: payload?.error || 'Invalid login credentials' }
+          };
+        }
+      }
+
+      // 2. Fallback: Firebase Auth Email/Password for secondary staff accounts in `admins`
+      const cred = await signInWithEmailAndPassword(firebaseAuth, email, password);
+      const idToken = await cred.user.getIdToken();
+
+      let adminData: any = null;
+      const byUidSnap = await getDoc(doc(db, 'admins', cred.user.uid));
+      if (byUidSnap.exists()) {
+        adminData = { id: byUidSnap.id, ...byUidSnap.data() };
+      } else {
+        const q = query(collection(db, 'admins'), where('email', '==', email), firestoreLimit(1));
+        const snap = await getDocs(q);
+        if (!snap.empty) {
+          adminData = { id: snap.docs[0].id, ...snap.docs[0].data() };
+        }
+      }
+
+      if (!adminData) {
+        await firebaseSignOut(firebaseAuth);
+        return { data: { user: null, session: null }, error: { message: 'Invalid login credentials' } };
+      }
 
       if (adminData.is_active === false) {
+        await firebaseSignOut(firebaseAuth);
         return { data: { user: null, session: null }, error: { message: 'Email not confirmed or deactivated' } };
       }
 
@@ -513,7 +607,7 @@ const authFacade = {
       };
 
       const session = {
-        access_token: `admin_token_${adminData.id}`,
+        access_token: idToken,
         token_type: 'bearer',
         user
       };
@@ -523,7 +617,6 @@ const authFacade = {
         localStorage.setItem('supabase_auth_session', JSON.stringify(session));
       }
 
-      // Notify listeners
       authListeners.forEach(cb => cb('SIGNED_IN', session));
 
       return {
@@ -539,6 +632,11 @@ const authFacade = {
     currentAuthSession = null;
     if (typeof window !== 'undefined') {
       localStorage.removeItem('supabase_auth_session');
+    }
+    try {
+      await firebaseSignOut(firebaseAuth);
+    } catch {
+      // Ignore sign-out errors if no active Firebase Auth user
     }
     authListeners.forEach(cb => cb('SIGNED_OUT', null));
     return { error: null };

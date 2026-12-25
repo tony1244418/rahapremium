@@ -1,0 +1,1264 @@
+rules_version = '2';
+
+// ===============================================================
+// RahaPremium — Cloud Firestore Security Rules (Prototype)
+// Target Project: rahapremiumweb | Database: (default)
+// ===============================================================
+//
+// IMPORTANT ARCHITECTURE NOTICE:
+// The current Next.js codebase (`src/lib/supabase.ts` & `src/lib/supabase-server.ts`)
+// uses the Firebase Web Client SDK WITHOUT Firebase Authentication (`request.auth == null`)
+// and WITHOUT the Firebase Admin SDK on server API routes.
+//
+// Because Firestore Security Rules enforce access control exclusively using verified
+// Firebase Authentication (`request.auth`), sensitive collections (`rahapremium_users`,
+// `users`, `admins`, `payments`, `game_accesses`, `watch_history`, `qr_login_sessions`,
+// `feedbacks`, `mods`, and secret `admin_settings` documents such as `cdn_token`)
+// MUST NOT be opened to unauthenticated clients.
+//
+// Under these rules:
+//   - Public catalog reads (`movies`, `series`, `seasons`, `episodes`, `stories`,
+//     `games`, `live_channels`, `adult_groups`) and public app configuration documents
+//     in `admin_settings` (`controlCenter`, `toggleControls`, `packages`,
+//     `packages_livetv`, `movie_sort_orders`) work immediately without authentication.
+//   - All writes, admin operations, user PII, payments, webhooks, and server-side
+//     API routes require migrating:
+//       1) Server-side Next.js API routes (`src/lib/supabase-server.ts`) to `firebase-admin`
+//          (Admin SDK bypasses Security Rules with trusted server credentials).
+//       2) Client-side user/admin authentication to Firebase Authentication
+//          (Phone Auth / Custom Tokens for end users; Email/Password Auth + custom claims
+//          or `admins/{uid}` documents keyed by Firebase Auth UID for staff/admins).
+//
+// EXPRESSION BUDGET NOTE:
+// Cloud Firestore enforces a hard limit of 1,000 expressions per request evaluation.
+// Validators below are intentionally flat (shallow helpers, no excessive array unrolling)
+// so even 28-field documents (`movies`, `live_channels`, `rahapremium_users`, `payments`)
+// evaluate well under ~400 expressions while preserving strict schema, type, size, and
+// RBAC security guarantees.
+//
+// ===============================================================
+// Assumed Data Model
+// ===============================================================
+//
+// Collection: movies
+// Document ID: string (UUID or slug, e.g. 'r2-home-alone-dj-mack')
+// Fields:
+//   - id: string (optional, immutable, 1..128 chars, matches docId)
+//   - title: string (required, 1..300 chars)
+//   - description: string (optional/nullable, <= 10000 chars)
+//   - video_url, download_url, google_drive_url, thumbnail_url: media URL (optional/nullable, <= 2048 chars)
+//   - duration: number (optional/nullable, 0..2000)
+//   - release_date, created_at, updated_at, synced_at: timestamp | date string (optional/nullable, <= 40 chars)
+//   - genre: list<string> (optional/nullable, <= 20 items)
+//   - language: string (optional/nullable, 'en' | 'sw')
+//   - quality: list<string> (optional/nullable, subset of ['SD','HD','FHD','4K'])
+//   - required_packages, content_purchase_packages: list<string> (optional/nullable, valid package enum)
+//   - views: number (optional/nullable, 0..1000000000)
+//   - is_active, is_adult: bool (required)
+//   - adult_category: string (optional/nullable, '' | 'zilizovuja' | 'ngono' | 'movies-ngono')
+//   - rating: number (optional/nullable, 0..10)
+//   - cast_list, search_keywords: list<string> (optional/nullable, <= 100 items)
+//   - director: string (optional/nullable, <= 200 chars)
+//   - content_purchase_enabled: bool (optional/nullable)
+//   - content_price: number (optional/nullable, 0..10000000)
+//   - content_price_days: number (optional/nullable, 0..3650)
+//   - video_embed_code: string (optional/nullable, <= 5000 chars)
+//
+// Collection: series
+// Document ID: string (UUID)
+// Fields:
+//   - id (immutable), title (required), description, thumbnail_url, genre, language,
+//     total_seasons (0..500), required_packages, created_at (immutable), updated_at,
+//     synced_at, views, is_active (required), is_adult (required), adult_category,
+//     rating (0..10), cast_list, search_keywords, content_purchase_enabled,
+//     content_price, content_price_days, content_purchase_packages, video_embed_code
+//
+// Collection: seasons
+// Document ID: string (UUID)
+// Fields:
+//   - id (immutable), series_id (required, immutable; parent series must exist on create),
+//     season_number (required, 0..500), title (required), description, video_url,
+//     download_url, google_drive_url, thumbnail_url, total_episodes (0..10000),
+//     created_at (immutable), updated_at
+//
+// Collection: episodes
+// Document ID: string (UUID)
+// Fields:
+//   - id (immutable), series_id (required, immutable), season_id (required, immutable;
+//     parent season must exist on create), episode_number (required, 0..10000),
+//     title (required), description, video_url, download_url, google_drive_url,
+//     thumbnail_url, duration, quality, required_packages, is_adult, views,
+//     content_purchase_enabled, content_price, content_price_days, video_embed_code,
+//     created_at (immutable), updated_at
+//
+// Collection: stories
+// Document ID: string (UUID)
+// Fields:
+//   - id (immutable), title (required), content (required, 1..100000 chars), author,
+//     genre, language, estimated_read_time (0..10000), thumbnail_url, required_packages,
+//     views, is_active (required), is_adult (required), rating (0..10), search_keywords,
+//     created_at (immutable), updated_at, synced_at
+//
+// Collection: games
+// Document ID: string (UUID)
+// Fields:
+//   - id (immutable), title (required), description, thumbnail_url, how_to_set_video_link,
+//     download_link, category (GameCategory enum), platform (GamePlatform enum),
+//     mode (GameMode enum), is_free, required_packages, views, is_active (required),
+//     is_adult, language, genre, search_keywords, content_purchase_enabled,
+//     content_price, content_price_days, content_purchase_packages, video_embed_code,
+//     created_at (immutable), updated_at
+//
+// Collection: live_channels
+// Document ID: string (UUID)
+// Fields:
+//   - id (immutable), name (required), description, stream_url (required, media URL),
+//     stream_format, thumbnail_url, category (LiveChannelCategory list), language,
+//     required_packages, is_active (required), is_maintenance, is_adult, viewer_count,
+//     total_views, display_order, order, sort_order, search_keywords, encryption_type,
+//     clear_keys (map <= 20 keys | string <= 4096), content_purchase_enabled,
+//     content_price, content_price_days, content_purchase_packages, video_embed_code,
+//     external_url, created_at (immutable), updated_at
+//
+// Collection: adult_groups
+// Document ID: string (UUID)
+// Fields:
+//   - id (immutable), label (required), url (required, http/https URL), description,
+//     icon, order, display_order, sort_order, is_active (required), required_packages,
+//     views, created_at (immutable), updated_at
+//
+// Collection: mods (staff-only internal content-sync collection)
+// Document ID: string (UUID)
+// Fields:
+//   - id (immutable), type, title (required), description, director, language, genre,
+//     cast, required_packages, search_keywords, created_at (immutable), synced_at
+//
+// Collection: admin_settings
+// Document ID: 'controlCenter' | 'toggleControls' | 'packages' | 'packages_livetv' |
+//              'movie_sort_orders' (publicly readable) OR
+//              'cdn_token' | 'contentSync' (staff-only readable; NEVER public!)
+// Fields:
+//   - id (immutable, matches settingId), data (required, map <= 100 keys | string <= 65536),
+//     updated_at, updated_by
+//
+// Collection: admins (SENSITIVE — RBAC & PII)
+// Document ID: Firebase Auth UID
+// Fields:
+//   - id, uid (immutable), email (required, valid email), display_name, name,
+//     profile_photo_url, role (required, 'admin' | 'moderator'), permissions,
+//     is_active (required), created_at (immutable), last_login_at
+//
+// Collection: rahapremium_users (SENSITIVE — PII, Subscriptions, Entitlements, QR Tokens)
+// Document ID: Firebase Auth UID
+// Fields:
+//   - id (immutable), phone_number (required, valid phone; admin-only mutable),
+//     display_name (required, 1..100), username (required, 1..50), email,
+//     profile_photo_url, is_blocked (required; admin-only mutable), is_adult,
+//     role (self-create must be 'user'; admin-only mutable), permissions (admin-only),
+//     subscription, live_tv_subscription (admin-only), subscription_history,
+//     live_tv_subscription_history, payment_history, content_accesses, game_accesses
+//     (admin-only), current_device_id, active_sessions (<= 10 items),
+//     qr_token, qr_token_expires_at (admin-only), created_at (immutable),
+//     last_login_at, updated_at
+//
+// Collection: users (legacy PII collection — owner/admin read, admin-only write)
+// Document ID: Firebase Auth UID
+//
+// Collection: payments (SENSITIVE — Financial Records & Phone PII)
+// Document ID: string (UUID)
+// Fields:
+//   - id (immutable), user_id (required, immutable for non-admins), package_type,
+//     package_category, game_id, content_id, content_type, content_duration_days,
+//     amount (required, immutable on update, > 0 on user create), phone_number (required),
+//     status (required, state-transition validated), order_id, zeno_pay_transaction_id,
+//     ussd_code, failure_reason, receipt_url, is_manually_completed, completed_by,
+//     payment_type (immutable), created_at (immutable), completed_at, failed_at, cancelled_at
+//
+// Collection: game_accesses (Paid Entitlements)
+// Document ID: string (UUID)
+// Fields:
+//   - id, user_id, game_id, payment_id, transaction_id, created_at (immutable),
+//     start_date (required), end_date (required), is_active (required; owner true -> false only)
+//
+// Collection: watch_history (User-Private Viewing Progress)
+// Document ID: string (`{userId}_{contentId}_{timestamp}`)
+// Fields:
+//   - id, user_id, movie_id, series_id, episode_id, content_type, created_at (immutable),
+//     progress (0..100), duration (0..86400), last_position (0..86400), completed (bool),
+//     last_watched (required), season_number, episode_number
+//
+// Collection: feedbacks (Authenticated Community Feedback)
+// Document ID: string (auto-ID or UUID)
+// Fields:
+//   - id, user_id, created_at (immutable), user_name, user_photo_url,
+//     content (required, 1..2000), likes (<= 500 UIDs), loves (<= 500 UIDs),
+//     replies (<= 200 items), is_edited (bool), is_deleted (bool), updated_at
+//
+// Collection: qr_login_sessions (SENSITIVE — Account Login Handoff & Phone PII)
+// Document ID: string (UUID)
+// Fields:
+//   - id, expires_at, created_at (immutable), status ('pending'|'approved'|'expired'),
+//     user_id, phone_number
+//
+// ===============================================================
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    // ===============================================================
+    // Core Authentication & Authorization Helpers
+    // ===============================================================
+
+    function isAuthenticated() {
+      return request.auth != null;
+    }
+
+    function isOwner(userId) {
+      return isAuthenticated() && request.auth.uid == userId;
+    }
+
+    function isDocOwner() {
+      return isAuthenticated() && (
+        ('user_id' in resource.data && resource.data.user_id == request.auth.uid) ||
+        ('uid' in resource.data && resource.data.uid == request.auth.uid)
+      );
+    }
+
+    function uidUnchanged() {
+      return (!('uid' in request.resource.data) || request.resource.data.uid == request.auth.uid) &&
+             (!('user_id' in request.resource.data) || request.resource.data.user_id == request.auth.uid);
+    }
+
+    function uidNotModified() {
+      return (!('uid' in request.resource.data) || !('uid' in resource.data) || request.resource.data.uid == resource.data.uid) &&
+             (!('user_id' in request.resource.data) || !('user_id' in resource.data) || request.resource.data.user_id == resource.data.user_id);
+    }
+
+    // Safely checks whether an active admins/{uid} document grants the expected role
+    function hasActiveAdminRole(expectedRole) {
+      let adminPath = /databases/$(database)/documents/admins/$(request.auth.uid);
+      return exists(adminPath) &&
+             get(adminPath).data.get('is_active', false) == true &&
+             get(adminPath).data.get('role', '') == expectedRole;
+    }
+
+    // Trusted Admin check: Firebase Auth custom claims OR active admin record keyed by auth.uid
+    function isAdmin() {
+      return isAuthenticated() && (
+        request.auth.token.get('admin', false) == true ||
+        request.auth.token.get('role', '') == 'admin' ||
+        hasActiveAdminRole('admin')
+      );
+    }
+
+    // Trusted Staff check: Admin or active Moderator
+    function isStaff() {
+      return isAdmin() || (
+        isAuthenticated() && (
+          request.auth.token.get('role', '') == 'moderator' ||
+          hasActiveAdminRole('moderator')
+        )
+      );
+    }
+
+    // ===============================================================
+    // Lean Schema, Type, Size & Format Validation Helpers
+    // ===============================================================
+
+    function hasRequiredFields(fields) {
+      return request.resource.data.keys().hasAll(fields);
+    }
+
+    function hasOnlyAllowedFields(fields) {
+      return request.resource.data.keys().hasOnly(fields);
+    }
+
+    function areImmutableFieldsUnchanged(fields) {
+      return !request.resource.data.diff(resource.data).affectedKeys().hasAny(fields);
+    }
+
+    function isPositive(field) {
+      return request.resource.data[field] is number && request.resource.data[field] > 0;
+    }
+
+    function isValidList(v, maxSize) {
+      return v is list && v.size() <= maxSize;
+    }
+
+    function isValidMap(v, allowedKeys) {
+      return v is map && v.keys().hasOnly(allowedKeys);
+    }
+
+    function isValidUrl(v) {
+      return v is string && v.size() >= 10 && v.size() <= 2048 && v.matches("^https?://.*");
+    }
+
+    function isMediaUrl(v) {
+      return v is string && v.size() <= 2048 && (
+        v == '' ||
+        v.matches("^https?://.*") ||
+        (v.matches("^/[a-zA-Z0-9._/%-]+$") && !v.matches(".*\\.\\..*"))
+      );
+    }
+
+    function isValidEmail(v) {
+      return v is string && v.size() >= 5 && v.size() <= 254 &&
+             v.matches("^[a-zA-Z0-9._%+-]+@[a-zA-Z0-9.-]+\\.[a-zA-Z]{2,}$");
+    }
+
+    function isValidPhone(v) {
+      return v is string && v.size() >= 7 && v.size() <= 20 &&
+             v.matches("^\\+?[0-9\\s-]{7,20}$");
+    }
+
+    // Timestamp or bounded ISO-8601/SQL date string (10..40 chars)
+    function isDateVal(v) {
+      return v is timestamp || (v is string && v.size() >= 10 && v.size() <= 40);
+    }
+
+    function optDocId(d, docId) {
+      let v = d.get('id', docId);
+      return v is string && v == docId && v.size() <= 128;
+    }
+
+    function optStr(d, k, maxLen) {
+      let v = d.get(k, '');
+      return v == null || (v is string && v.size() <= maxLen);
+    }
+
+    function optMediaUrl(d, k) {
+      let v = d.get(k, '');
+      return v == null || isMediaUrl(v);
+    }
+
+    function optDate(d, k) {
+      let v = d.get(k, null);
+      return v == null || isDateVal(v);
+    }
+
+    function optBool(d, k) {
+      let v = d.get(k, false);
+      return v == null || v is bool;
+    }
+
+    function optNum(d, k, minV, maxV) {
+      let v = d.get(k, minV);
+      return v == null || (v is number && v >= minV && v <= maxV);
+    }
+
+    function optList(d, k, maxSize) {
+      let v = d.get(k, []);
+      return v == null || (v is list && v.size() <= maxSize);
+    }
+
+    function isStrList(arr, maxSize, maxItemLen) {
+      return arr is list && arr.size() <= maxSize &&
+             (arr.size() == 0 || (arr[0] is string && arr[0].size() <= maxItemLen));
+    }
+
+    function isPkg(p) {
+      return p in ['FEDHA', 'CHUMA', 'DHAHABU', 'ALMASI', 'MALKIA', 'KITONGA', 'ZEBRA', 'SIMBA', 'SWALA', 'NDOVU', 'FARU', 'TWIGA'];
+    }
+
+    function optPkgList(d, k) {
+      let v = d.get(k, []);
+      return v == null || (
+        v is list && (
+          v.size() == 0 ||
+          (v.size() <= 12 && v.hasOnly(['FEDHA', 'CHUMA', 'DHAHABU', 'ALMASI', 'MALKIA', 'KITONGA', 'ZEBRA', 'SIMBA', 'SWALA', 'NDOVU', 'FARU', 'TWIGA']))
+        )
+      );
+    }
+
+    function optQualityList(d) {
+      let v = d.get('quality', []);
+      return v == null || (
+        v is list && (v.size() == 0 || (v.size() <= 6 && v.hasOnly(['SD', 'HD', 'FHD', '4K'])))
+      );
+    }
+
+    function optLang(d) {
+      let v = d.get('language', 'sw');
+      return v == null || v in ['en', 'sw'];
+    }
+
+    function optAdultCat(d) {
+      let v = d.get('adult_category', null);
+      return v == null || v in ['', 'zilizovuja', 'ngono', 'movies-ngono'];
+    }
+
+    // ===============================================================
+    // Domain Validators (Called in BOTH create AND update rules)
+    // ===============================================================
+
+    function isValidMovie(d, movieId) {
+      return hasOnlyAllowedFields([
+               'id', 'title', 'description', 'video_url', 'download_url',
+               'google_drive_url', 'thumbnail_url', 'duration', 'release_date',
+               'genre', 'language', 'quality', 'required_packages', 'created_at',
+               'updated_at', 'synced_at', 'views', 'is_active', 'is_adult',
+               'adult_category', 'rating', 'cast_list', 'director',
+               'search_keywords', 'content_purchase_enabled', 'content_price',
+               'content_price_days', 'content_purchase_packages', 'video_embed_code'
+             ]) &&
+             hasRequiredFields(['title', 'is_active', 'is_adult']) &&
+             optDocId(d, movieId) &&
+             d.title is string && d.title.size() >= 1 && d.title.size() <= 300 &&
+             d.is_active is bool &&
+             d.is_adult is bool &&
+             optStr(d, 'description', 10000) &&
+             optMediaUrl(d, 'video_url') &&
+             optMediaUrl(d, 'download_url') &&
+             optMediaUrl(d, 'google_drive_url') &&
+             optMediaUrl(d, 'thumbnail_url') &&
+             optNum(d, 'duration', 0, 2000) &&
+             optDate(d, 'release_date') &&
+             optList(d, 'genre', 20) &&
+             optLang(d) &&
+             optQualityList(d) &&
+             optPkgList(d, 'required_packages') &&
+             optDate(d, 'created_at') &&
+             optDate(d, 'updated_at') &&
+             optDate(d, 'synced_at') &&
+             optNum(d, 'views', 0, 1000000000) &&
+             optAdultCat(d) &&
+             optNum(d, 'rating', 0, 10) &&
+             optList(d, 'cast_list', 100) &&
+             optStr(d, 'director', 200) &&
+             optList(d, 'search_keywords', 100) &&
+             optBool(d, 'content_purchase_enabled') &&
+             optNum(d, 'content_price', 0, 10000000) &&
+             optNum(d, 'content_price_days', 0, 3650) &&
+             optPkgList(d, 'content_purchase_packages') &&
+             optStr(d, 'video_embed_code', 5000);
+    }
+
+    function isValidSeries(d, seriesId) {
+      return hasOnlyAllowedFields([
+               'id', 'title', 'description', 'thumbnail_url', 'genre',
+               'language', 'total_seasons', 'required_packages', 'created_at',
+               'updated_at', 'synced_at', 'views', 'is_active', 'is_adult',
+               'adult_category', 'rating', 'cast_list', 'search_keywords',
+               'content_purchase_enabled', 'content_price', 'content_price_days',
+               'content_purchase_packages', 'video_embed_code'
+             ]) &&
+             hasRequiredFields(['title', 'is_active', 'is_adult']) &&
+             optDocId(d, seriesId) &&
+             d.title is string && d.title.size() >= 1 && d.title.size() <= 300 &&
+             d.is_active is bool &&
+             d.is_adult is bool &&
+             optStr(d, 'description', 10000) &&
+             optMediaUrl(d, 'thumbnail_url') &&
+             optList(d, 'genre', 20) &&
+             optLang(d) &&
+             optNum(d, 'total_seasons', 0, 500) &&
+             optPkgList(d, 'required_packages') &&
+             optDate(d, 'created_at') &&
+             optDate(d, 'updated_at') &&
+             optDate(d, 'synced_at') &&
+             optNum(d, 'views', 0, 1000000000) &&
+             optAdultCat(d) &&
+             optNum(d, 'rating', 0, 10) &&
+             optList(d, 'cast_list', 100) &&
+             optList(d, 'search_keywords', 100) &&
+             optBool(d, 'content_purchase_enabled') &&
+             optNum(d, 'content_price', 0, 10000000) &&
+             optNum(d, 'content_price_days', 0, 3650) &&
+             optPkgList(d, 'content_purchase_packages') &&
+             optStr(d, 'video_embed_code', 5000);
+    }
+
+    function isValidSeason(d, seasonId) {
+      return hasOnlyAllowedFields([
+               'id', 'series_id', 'season_number', 'title', 'description',
+               'video_url', 'download_url', 'google_drive_url', 'thumbnail_url',
+               'total_episodes', 'created_at', 'updated_at'
+             ]) &&
+             hasRequiredFields(['series_id', 'season_number', 'title']) &&
+             optDocId(d, seasonId) &&
+             d.series_id is string && d.series_id.size() >= 1 && d.series_id.size() <= 128 &&
+             d.season_number is number && d.season_number >= 0 && d.season_number <= 500 &&
+             d.title is string && d.title.size() >= 1 && d.title.size() <= 300 &&
+             optStr(d, 'description', 10000) &&
+             optMediaUrl(d, 'video_url') &&
+             optMediaUrl(d, 'download_url') &&
+             optMediaUrl(d, 'google_drive_url') &&
+             optMediaUrl(d, 'thumbnail_url') &&
+             optNum(d, 'total_episodes', 0, 10000) &&
+             optDate(d, 'created_at') &&
+             optDate(d, 'updated_at');
+    }
+
+    function isValidEpisode(d, episodeId) {
+      return hasOnlyAllowedFields([
+               'id', 'series_id', 'season_id', 'episode_number', 'title',
+               'description', 'video_url', 'download_url', 'google_drive_url',
+               'thumbnail_url', 'duration', 'quality', 'required_packages',
+               'is_adult', 'views', 'content_purchase_enabled', 'content_price',
+               'content_price_days', 'video_embed_code', 'created_at', 'updated_at'
+             ]) &&
+             hasRequiredFields(['series_id', 'season_id', 'episode_number', 'title']) &&
+             optDocId(d, episodeId) &&
+             d.series_id is string && d.series_id.size() >= 1 && d.series_id.size() <= 128 &&
+             d.season_id is string && d.season_id.size() >= 1 && d.season_id.size() <= 128 &&
+             d.episode_number is number && d.episode_number >= 0 && d.episode_number <= 10000 &&
+             d.title is string && d.title.size() >= 1 && d.title.size() <= 300 &&
+             optStr(d, 'description', 10000) &&
+             optMediaUrl(d, 'video_url') &&
+             optMediaUrl(d, 'download_url') &&
+             optMediaUrl(d, 'google_drive_url') &&
+             optMediaUrl(d, 'thumbnail_url') &&
+             optNum(d, 'duration', 0, 2000) &&
+             optQualityList(d) &&
+             optPkgList(d, 'required_packages') &&
+             optBool(d, 'is_adult') &&
+             optNum(d, 'views', 0, 1000000000) &&
+             optBool(d, 'content_purchase_enabled') &&
+             optNum(d, 'content_price', 0, 10000000) &&
+             optNum(d, 'content_price_days', 0, 3650) &&
+             optStr(d, 'video_embed_code', 5000) &&
+             optDate(d, 'created_at') &&
+             optDate(d, 'updated_at');
+    }
+
+    function isValidStory(d, storyId) {
+      return hasOnlyAllowedFields([
+               'id', 'title', 'content', 'author', 'genre', 'language',
+               'estimated_read_time', 'thumbnail_url', 'required_packages',
+               'views', 'is_active', 'is_adult', 'rating', 'search_keywords',
+               'created_at', 'updated_at', 'synced_at'
+             ]) &&
+             hasRequiredFields(['title', 'content', 'is_active', 'is_adult']) &&
+             optDocId(d, storyId) &&
+             d.title is string && d.title.size() >= 1 && d.title.size() <= 300 &&
+             d.content is string && d.content.size() >= 1 && d.content.size() <= 100000 &&
+             d.is_active is bool &&
+             d.is_adult is bool &&
+             optStr(d, 'author', 200) &&
+             optList(d, 'genre', 20) &&
+             optLang(d) &&
+             optNum(d, 'estimated_read_time', 0, 10000) &&
+             optMediaUrl(d, 'thumbnail_url') &&
+             optPkgList(d, 'required_packages') &&
+             optNum(d, 'views', 0, 1000000000) &&
+             optNum(d, 'rating', 0, 10) &&
+             optList(d, 'search_keywords', 100) &&
+             optDate(d, 'created_at') &&
+             optDate(d, 'updated_at') &&
+             optDate(d, 'synced_at');
+    }
+
+    function isValidGame(d, gameId) {
+      return hasOnlyAllowedFields([
+               'id', 'title', 'description', 'thumbnail_url', 'how_to_set_video_link',
+               'download_link', 'category', 'platform', 'mode', 'is_free',
+               'required_packages', 'views', 'is_active', 'is_adult', 'language',
+               'genre', 'search_keywords', 'content_purchase_enabled',
+               'content_price', 'content_price_days', 'content_purchase_packages',
+               'video_embed_code', 'created_at', 'updated_at'
+             ]) &&
+             hasRequiredFields(['title', 'is_active']) &&
+             optDocId(d, gameId) &&
+             d.title is string && d.title.size() >= 1 && d.title.size() <= 300 &&
+             d.is_active is bool &&
+             optStr(d, 'description', 10000) &&
+             optMediaUrl(d, 'thumbnail_url') &&
+             optMediaUrl(d, 'how_to_set_video_link') &&
+             optMediaUrl(d, 'download_link') &&
+             (!('category' in d) || d.category == null ||
+              d.category in ['Action', 'Adventure', 'Puzzle', 'Racing', 'Sports', 'Strategy', 'Arcade', 'Simulation', 'RPG', 'Other']) &&
+             (!('platform' in d) || d.platform == null ||
+              d.platform in ['PC', 'Mobile', 'Both', 'Windows', 'Android', 'iOS']) &&
+             (!('mode' in d) || d.mode == null ||
+              d.mode in ['Mod', 'Premium', 'Maleo', 'Maleo Bus Mod', 'Maleo Map Mod', 'ETS2 Bus Mod', 'Tanzania Game', 'Original', 'Other']) &&
+             optBool(d, 'is_free') &&
+             optPkgList(d, 'required_packages') &&
+             optNum(d, 'views', 0, 1000000000) &&
+             optBool(d, 'is_adult') &&
+             optLang(d) &&
+             optList(d, 'genre', 20) &&
+             optList(d, 'search_keywords', 100) &&
+             optBool(d, 'content_purchase_enabled') &&
+             optNum(d, 'content_price', 0, 10000000) &&
+             optNum(d, 'content_price_days', 0, 3650) &&
+             optPkgList(d, 'content_purchase_packages') &&
+             optStr(d, 'video_embed_code', 5000) &&
+             optDate(d, 'created_at') &&
+             optDate(d, 'updated_at');
+    }
+
+    function isValidLiveChannel(d, channelId) {
+      return hasOnlyAllowedFields([
+               'id', 'name', 'description', 'stream_url', 'stream_format',
+               'thumbnail_url', 'category', 'language', 'required_packages',
+               'is_active', 'is_maintenance', 'is_adult', 'viewer_count',
+               'total_views', 'display_order', 'order', 'sort_order',
+               'search_keywords', 'encryption_type', 'clear_keys',
+               'content_purchase_enabled', 'content_price', 'content_price_days',
+               'content_purchase_packages', 'video_embed_code', 'external_url',
+               'created_at', 'updated_at'
+             ]) &&
+             hasRequiredFields(['name', 'stream_url', 'is_active']) &&
+             optDocId(d, channelId) &&
+             d.name is string && d.name.size() >= 1 && d.name.size() <= 200 &&
+             isMediaUrl(d.stream_url) &&
+             d.is_active is bool &&
+             optStr(d, 'description', 5000) &&
+             (!('stream_format' in d) || d.stream_format == null ||
+              d.stream_format in ['hls', 'dash', 'mp4', 'webm', 'youtube', 'other']) &&
+             optMediaUrl(d, 'thumbnail_url') &&
+             (!('category' in d) || d.category == null || (
+               d.category is list && (
+                 d.category.size() == 0 ||
+                 (d.category.size() <= 15 && d.category.hasOnly(['sport', 'news', 'africa', 'tanzania', 'entertainment', 'music', 'kids', 'documentary', 'movies', 'series', 'other']))
+               )
+             )) &&
+             optLang(d) &&
+             optPkgList(d, 'required_packages') &&
+             optBool(d, 'is_maintenance') &&
+             optBool(d, 'is_adult') &&
+             optNum(d, 'viewer_count', 0, 10000000) &&
+             optNum(d, 'total_views', 0, 1000000000) &&
+             optNum(d, 'display_order', -100000, 1000000) &&
+             optNum(d, 'order', -100000, 1000000) &&
+             optNum(d, 'sort_order', -100000, 1000000) &&
+             optList(d, 'search_keywords', 100) &&
+             (!('encryption_type' in d) || d.encryption_type == null || d.encryption_type in ['clearkey', 'none']) &&
+             (!('clear_keys' in d) || d.clear_keys == null ||
+              (d.clear_keys is map && d.clear_keys.keys().size() <= 20) ||
+              (d.clear_keys is string && d.clear_keys.size() <= 4096)) &&
+             optBool(d, 'content_purchase_enabled') &&
+             optNum(d, 'content_price', 0, 10000000) &&
+             optNum(d, 'content_price_days', 0, 3650) &&
+             optPkgList(d, 'content_purchase_packages') &&
+             optStr(d, 'video_embed_code', 5000) &&
+             optMediaUrl(d, 'external_url') &&
+             optDate(d, 'created_at') &&
+             optDate(d, 'updated_at');
+    }
+
+    function isValidAdultGroup(d, groupId) {
+      return hasOnlyAllowedFields([
+               'id', 'label', 'url', 'description', 'icon', 'order',
+               'display_order', 'sort_order', 'is_active', 'required_packages',
+               'views', 'created_at', 'updated_at'
+             ]) &&
+             hasRequiredFields(['label', 'url', 'is_active']) &&
+             optDocId(d, groupId) &&
+             d.label is string && d.label.size() >= 1 && d.label.size() <= 200 &&
+             isValidUrl(d.url) &&
+             d.is_active is bool &&
+             optStr(d, 'description', 2000) &&
+             optStr(d, 'icon', 100) &&
+             optNum(d, 'order', -100000, 1000000) &&
+             optNum(d, 'display_order', -100000, 1000000) &&
+             optNum(d, 'sort_order', -100000, 1000000) &&
+             optPkgList(d, 'required_packages') &&
+             optNum(d, 'views', 0, 1000000000) &&
+             optDate(d, 'created_at') &&
+             optDate(d, 'updated_at');
+    }
+
+    function isValidMod(d, modId) {
+      return hasOnlyAllowedFields([
+               'id', 'type', 'title', 'description', 'director', 'language',
+               'genre', 'cast', 'required_packages', 'search_keywords',
+               'created_at', 'synced_at'
+             ]) &&
+             hasRequiredFields(['title']) &&
+             optDocId(d, modId) &&
+             d.title is string && d.title.size() >= 1 && d.title.size() <= 300 &&
+             optStr(d, 'type', 50) &&
+             optStr(d, 'description', 10000) &&
+             optStr(d, 'director', 200) &&
+             optLang(d) &&
+             optList(d, 'genre', 20) &&
+             optList(d, 'cast', 100) &&
+             optPkgList(d, 'required_packages') &&
+             optList(d, 'search_keywords', 100) &&
+             optDate(d, 'created_at') &&
+             optDate(d, 'synced_at');
+    }
+
+    function isValidAdminSetting(d, settingId) {
+      return hasOnlyAllowedFields(['id', 'data', 'updated_at', 'updated_by']) &&
+             hasRequiredFields(['data']) &&
+             settingId.size() >= 1 && settingId.size() <= 64 &&
+             optDocId(d, settingId) &&
+             ((d.data is map && d.data.keys().size() <= 100) ||
+              (d.data is string && d.data.size() <= 65536)) &&
+             (settingId != 'toggleControls' || isValidMap(d.data, [
+               'maintenanceMode', 'manualPayments', 'registrations',
+               'weeklyDigest', 'autoContentSync', 'feedbackEnabled',
+               'feedbackIconVisible', 'liveTvEnabled', 'liveTvSliderEnabled',
+               'liveTvAllFree', 'liveTvFreeTrialForAll', 'adultSectionEnabled',
+               'allContentFree'
+             ])) &&
+             (settingId != 'cdn_token' || (
+               isValidMap(d.data, ['token', 'isManual']) &&
+               'token' in d.data &&
+               d.data.token is string && d.data.token.size() >= 1 && d.data.token.size() <= 512 &&
+               (!('isManual' in d.data) || d.data.isManual is bool)
+             )) &&
+             optDate(d, 'updated_at') &&
+             optStr(d, 'updated_by', 128);
+    }
+
+    function isValidAdmin(d, adminId) {
+      return hasOnlyAllowedFields([
+               'id', 'uid', 'email', 'display_name', 'name', 'profile_photo_url',
+               'role', 'permissions', 'is_active', 'created_at', 'last_login_at'
+             ]) &&
+             hasRequiredFields(['email', 'role', 'is_active']) &&
+             optDocId(d, adminId) &&
+             (!('uid' in d) || (d.uid is string && d.uid == adminId && d.uid.size() <= 128)) &&
+             isValidEmail(d.email) &&
+             d.role in ['admin', 'moderator'] &&
+             d.is_active is bool &&
+             optStr(d, 'display_name', 100) &&
+             optStr(d, 'name', 100) &&
+             optMediaUrl(d, 'profile_photo_url') &&
+             (!('permissions' in d) || d.permissions == null || (
+               d.permissions is list && d.permissions.size() <= 10 &&
+               d.permissions.hasOnly(['manage_content', 'manage_users', 'view_analytics', 'manage_subscriptions', 'moderate_content'])
+             )) &&
+             optDate(d, 'created_at') &&
+             optDate(d, 'last_login_at');
+    }
+
+    function isSubMap(sub) {
+      return isValidMap(sub, [
+               'id', 'packageType', 'startDate', 'endDate', 'isActive',
+               'transactionId', 'amount', 'isRenewal', 'isUpgrade',
+               'previousPackage', 'createdAt', 'addedBy', 'category'
+             ]) &&
+             sub.keys().hasAll(['id', 'packageType', 'startDate', 'endDate', 'isActive']) &&
+             sub.id is string && sub.id.size() >= 1 && sub.id.size() <= 128 &&
+             isPkg(sub.packageType) &&
+             isDateVal(sub.startDate) &&
+             isDateVal(sub.endDate) &&
+             sub.isActive is bool &&
+             optNum(sub, 'amount', 0, 10000000);
+    }
+
+    function isActiveSession(s) {
+      return isValidMap(s, ['deviceId', 'lastSeenAt', 'deviceLabel']) &&
+             s.keys().hasAll(['deviceId', 'lastSeenAt', 'deviceLabel']) &&
+             s.deviceId is string && s.deviceId.size() >= 1 && s.deviceId.size() <= 128 &&
+             isDateVal(s.lastSeenAt) &&
+             s.deviceLabel is string && s.deviceLabel.size() >= 1 && s.deviceLabel.size() <= 64;
+    }
+
+    // Validates max session count (<= 10) plus head and tail elements without blowing expression budget
+    function isValidActiveSessions(arr) {
+      return arr is list && arr.size() <= 10 &&
+             (arr.size() == 0 || (isActiveSession(arr[0]) && (arr.size() == 1 || isActiveSession(arr[arr.size() - 1]))));
+    }
+
+    function isValidUser(d, userId) {
+      return hasOnlyAllowedFields([
+               'id', 'phone_number', 'display_name', 'username', 'email',
+               'profile_photo_url', 'created_at', 'last_login_at', 'updated_at',
+               'is_blocked', 'is_adult', 'role', 'permissions',
+               'subscription', 'subscription_history',
+               'live_tv_subscription', 'live_tv_subscription_history',
+               'payment_history', 'content_accesses', 'game_accesses',
+               'current_device_id', 'active_sessions',
+               'qr_token', 'qr_token_expires_at'
+             ]) &&
+             hasRequiredFields(['phone_number', 'display_name', 'username', 'is_blocked']) &&
+             optDocId(d, userId) &&
+             isValidPhone(d.phone_number) &&
+             d.display_name is string && d.display_name.size() >= 1 && d.display_name.size() <= 100 &&
+             d.username is string && d.username.size() >= 1 && d.username.size() <= 50 &&
+             d.is_blocked is bool &&
+             (!('email' in d) || d.email == null || d.email == '' || isValidEmail(d.email)) &&
+             optMediaUrl(d, 'profile_photo_url') &&
+             optDate(d, 'created_at') &&
+             optDate(d, 'last_login_at') &&
+             optDate(d, 'updated_at') &&
+             optBool(d, 'is_adult') &&
+             (!('role' in d) || d.role == null || d.role in ['user', 'admin', 'moderator']) &&
+             (!('permissions' in d) || d.permissions == null || (
+               d.permissions is list && d.permissions.size() <= 10 &&
+               d.permissions.hasOnly(['manage_content', 'manage_users', 'view_analytics', 'manage_subscriptions', 'moderate_content'])
+             )) &&
+             (!('subscription' in d) || d.subscription == null || isSubMap(d.subscription)) &&
+             (!('live_tv_subscription' in d) || d.live_tv_subscription == null || isSubMap(d.live_tv_subscription)) &&
+             optList(d, 'subscription_history', 100) &&
+             optList(d, 'live_tv_subscription_history', 100) &&
+             optList(d, 'payment_history', 200) &&
+             optList(d, 'content_accesses', 500) &&
+             optList(d, 'game_accesses', 100) &&
+             optStr(d, 'current_device_id', 128) &&
+             (!('active_sessions' in d) || d.active_sessions == null || isValidActiveSessions(d.active_sessions)) &&
+             optStr(d, 'qr_token', 256) &&
+             optDate(d, 'qr_token_expires_at');
+    }
+
+    // Ensures newly self-registered users cannot inject privileged roles, subscriptions, or entitlements
+    function isSafeSelfRegistration(d) {
+      return d.is_blocked == false &&
+             (!('role' in d) || d.role == 'user') &&
+             !('permissions' in d) &&
+             (!('subscription' in d) || d.subscription == null) &&
+             (!('live_tv_subscription' in d) || d.live_tv_subscription == null) &&
+             (!('subscription_history' in d) || d.subscription_history == null || d.subscription_history.size() == 0) &&
+             (!('live_tv_subscription_history' in d) || d.live_tv_subscription_history == null || d.live_tv_subscription_history.size() == 0) &&
+             (!('payment_history' in d) || d.payment_history == null || d.payment_history.size() == 0) &&
+             (!('content_accesses' in d) || d.content_accesses == null || d.content_accesses.size() == 0) &&
+             (!('game_accesses' in d) || d.game_accesses == null || d.game_accesses.size() == 0) &&
+             (!('qr_token' in d) || d.qr_token == null) &&
+             (!('qr_token_expires_at' in d) || d.qr_token_expires_at == null);
+    }
+
+    function isValidLegacyUser(d, userId) {
+      return hasOnlyAllowedFields([
+               'uid', 'phoneNumber', 'displayName', 'name', 'username',
+               'profilePhotoURL', 'subscription', 'createdAt', 'lastLoginAt',
+               'isBlocked', 'isAdult', 'subscriptionHistory', 'paymentHistory'
+             ]) &&
+             hasRequiredFields(['uid', 'displayName']) &&
+             d.uid is string && d.uid == userId && d.uid.size() <= 128 &&
+             d.displayName is string && d.displayName.size() >= 1 && d.displayName.size() <= 100 &&
+             optStr(d, 'name', 100) &&
+             optStr(d, 'username', 50) &&
+             (!('phoneNumber' in d) || d.phoneNumber == null || isValidPhone(d.phoneNumber)) &&
+             optMediaUrl(d, 'profilePhotoURL') &&
+             (!('subscription' in d) || d.subscription == null || isSubMap(d.subscription)) &&
+             optDate(d, 'createdAt') &&
+             optDate(d, 'lastLoginAt') &&
+             optBool(d, 'isBlocked') &&
+             optBool(d, 'isAdult') &&
+             optList(d, 'subscriptionHistory', 100) &&
+             optList(d, 'paymentHistory', 200);
+    }
+
+    function isValidPayment(d, paymentId) {
+      return hasOnlyAllowedFields([
+               'id', 'user_id', 'package_type', 'package_category', 'game_id',
+               'content_id', 'content_type', 'content_duration_days', 'amount',
+               'phone_number', 'status', 'order_id', 'zeno_pay_transaction_id',
+               'ussd_code', 'failure_reason', 'receipt_url', 'created_at',
+               'completed_at', 'failed_at', 'cancelled_at',
+               'is_manually_completed', 'completed_by', 'payment_type'
+             ]) &&
+             hasRequiredFields(['user_id', 'amount', 'phone_number', 'status']) &&
+             optDocId(d, paymentId) &&
+             d.user_id is string && d.user_id.size() >= 1 && d.user_id.size() <= 128 &&
+             d.amount is number && d.amount >= 0 && d.amount <= 10000000 &&
+             isValidPhone(d.phone_number) &&
+             d.status in ['pending', 'completed', 'failed', 'cancelled'] &&
+             (!('package_type' in d) || d.package_type == null || isPkg(d.package_type)) &&
+             (!('package_category' in d) || d.package_category == null || d.package_category in ['GENERAL', 'LIVETV']) &&
+             optStr(d, 'game_id', 128) &&
+             optStr(d, 'content_id', 128) &&
+             (!('content_type' in d) || d.content_type == null ||
+              d.content_type in ['movie', 'series', 'episode', 'story', 'live']) &&
+             optNum(d, 'content_duration_days', 0, 3650) &&
+             optStr(d, 'order_id', 128) &&
+             optStr(d, 'zeno_pay_transaction_id', 128) &&
+             optStr(d, 'ussd_code', 64) &&
+             optStr(d, 'failure_reason', 500) &&
+             (!('receipt_url' in d) || d.receipt_url == null || d.receipt_url == '' || isValidUrl(d.receipt_url)) &&
+             optDate(d, 'created_at') &&
+             optDate(d, 'completed_at') &&
+             optDate(d, 'failed_at') &&
+             optDate(d, 'cancelled_at') &&
+             optBool(d, 'is_manually_completed') &&
+             optStr(d, 'completed_by', 128) &&
+             (!('payment_type' in d) || d.payment_type == null ||
+              d.payment_type in ['subscription', 'game', 'content']);
+    }
+
+    function validPaymentStatusTransition(prevStatus, nextStatus) {
+      return (prevStatus == 'pending' && nextStatus in ['pending', 'completed', 'failed', 'cancelled']) ||
+             (prevStatus == 'failed' && nextStatus in ['pending', 'failed', 'cancelled']) ||
+             (prevStatus == 'completed' && nextStatus == 'completed') ||
+             (prevStatus == 'cancelled' && nextStatus == 'cancelled');
+    }
+
+    function isValidGameAccess(d, accessId) {
+      return hasOnlyAllowedFields([
+               'id', 'user_id', 'game_id', 'payment_id', 'transaction_id',
+               'start_date', 'end_date', 'is_active', 'created_at'
+             ]) &&
+             hasRequiredFields(['user_id', 'game_id', 'start_date', 'end_date', 'is_active']) &&
+             optDocId(d, accessId) &&
+             d.user_id is string && d.user_id.size() >= 1 && d.user_id.size() <= 128 &&
+             d.game_id is string && d.game_id.size() >= 1 && d.game_id.size() <= 128 &&
+             optStr(d, 'payment_id', 128) &&
+             optStr(d, 'transaction_id', 128) &&
+             isDateVal(d.start_date) &&
+             isDateVal(d.end_date) &&
+             d.is_active is bool &&
+             optDate(d, 'created_at');
+    }
+
+    function isValidWatchHistory(d, historyId) {
+      return hasOnlyAllowedFields([
+               'id', 'user_id', 'movie_id', 'series_id', 'episode_id',
+               'content_type', 'progress', 'duration', 'completed',
+               'last_position', 'last_watched', 'season_number',
+               'episode_number', 'created_at'
+             ]) &&
+             hasRequiredFields(['user_id', 'content_type', 'progress', 'duration', 'completed', 'last_position', 'last_watched']) &&
+             optDocId(d, historyId) &&
+             d.user_id is string && d.user_id.size() >= 1 && d.user_id.size() <= 128 &&
+             optStr(d, 'movie_id', 128) &&
+             optStr(d, 'series_id', 128) &&
+             optStr(d, 'episode_id', 128) &&
+             d.content_type in ['movie', 'episode'] &&
+             d.progress is number && d.progress >= 0 && d.progress <= 100 &&
+             d.duration is number && d.duration >= 0 && d.duration <= 86400 &&
+             d.completed is bool &&
+             d.last_position is number && d.last_position >= 0 && d.last_position <= 86400 &&
+             isDateVal(d.last_watched) &&
+             optNum(d, 'season_number', 0, 10000) &&
+             optNum(d, 'episode_number', 0, 10000) &&
+             optDate(d, 'created_at');
+    }
+
+    function isValidNewReply(r, feedbackId) {
+      return isValidMap(r, [
+               'id', 'feedbackId', 'userId', 'userName', 'userPhotoURL',
+               'content', 'likes', 'loves', 'isEdited', 'isDeleted',
+               'isAdmin', 'createdAt', 'updatedAt'
+             ]) &&
+             r.keys().hasAll(['id', 'userId', 'content', 'isEdited', 'isDeleted']) &&
+             r.id is string && r.id.size() >= 1 && r.id.size() <= 128 &&
+             (!('feedbackId' in r) || r.feedbackId == feedbackId) &&
+             r.userId is string && r.userId == request.auth.uid &&
+             optStr(r, 'userName', 100) &&
+             optMediaUrl(r, 'userPhotoURL') &&
+             r.content is string && r.content.size() >= 1 && r.content.size() <= 2000 &&
+             (!('likes' in r) || (r.likes is list && r.likes.size() == 0)) &&
+             (!('loves' in r) || (r.loves is list && r.loves.size() == 0)) &&
+             r.isEdited == false &&
+             r.isDeleted == false &&
+             (!('isAdmin' in r) || r.isAdmin == false || isStaff()) &&
+             optDate(r, 'createdAt') &&
+             optDate(r, 'updatedAt');
+    }
+
+    function isValidSelfReactionList(oldList, newList) {
+      return oldList is list && newList is list && newList.size() <= 500 &&
+             oldList.removeAll([request.auth.uid]) == newList.removeAll([request.auth.uid]) && (
+               newList == oldList ||
+               (!(request.auth.uid in oldList) && newList.size() == oldList.size() + 1 && request.auth.uid in newList) ||
+               (request.auth.uid in oldList && newList.size() == oldList.size() - 1 && !(request.auth.uid in newList))
+             );
+    }
+
+    function isValidReplyAppend(oldReplies, newReplies, feedbackId) {
+      return oldReplies is list && newReplies is list &&
+             newReplies.size() == oldReplies.size() + 1 &&
+             newReplies.size() <= 200 &&
+             (oldReplies.size() == 0 || newReplies[0:oldReplies.size()] == oldReplies) &&
+             isValidNewReply(newReplies[oldReplies.size()], feedbackId);
+    }
+
+    function isValidFeedback(d, feedbackId) {
+      return hasOnlyAllowedFields([
+               'id', 'user_id', 'user_name', 'user_photo_url', 'content',
+               'likes', 'loves', 'replies', 'is_edited', 'is_deleted',
+               'created_at', 'updated_at'
+             ]) &&
+             hasRequiredFields(['user_id', 'content', 'likes', 'loves', 'replies', 'is_edited', 'is_deleted', 'created_at']) &&
+             optDocId(d, feedbackId) &&
+             d.user_id is string && d.user_id.size() >= 1 && d.user_id.size() <= 128 &&
+             optStr(d, 'user_name', 100) &&
+             optMediaUrl(d, 'user_photo_url') &&
+             d.content is string && d.content.size() >= 1 && d.content.size() <= 2000 &&
+             isStrList(d.likes, 500, 128) &&
+             isStrList(d.loves, 500, 128) &&
+             isValidList(d.replies, 200) &&
+             d.is_edited is bool &&
+             d.is_deleted is bool &&
+             isDateVal(d.created_at) &&
+             optDate(d, 'updated_at');
+    }
+
+    function isValidQrSession(d, sessionId) {
+      return hasOnlyAllowedFields(['id', 'status', 'expires_at', 'user_id', 'phone_number', 'created_at']) &&
+             hasRequiredFields(['status', 'expires_at']) &&
+             optDocId(d, sessionId) &&
+             d.status in ['pending', 'approved', 'expired'] &&
+             isDateVal(d.expires_at) &&
+             optStr(d, 'user_id', 128) &&
+             (!('phone_number' in d) || d.phone_number == null || isValidPhone(d.phone_number)) &&
+             optDate(d, 'created_at');
+    }
+
+    // ===============================================================
+    // Group A: Public Read-Only Content Catalog (Staff Writes Only)
+    // ===============================================================
+
+    match /movies/{movieId} {
+      allow read: if true;
+      allow create: if isStaff() && isValidMovie(request.resource.data, movieId);
+      // Staff may update created_at for postMovieNow() bump behavior; id stays immutable
+      allow update: if isStaff() &&
+                       isValidMovie(request.resource.data, movieId) &&
+                       areImmutableFieldsUnchanged(['id']);
+      allow delete: if isStaff();
+    }
+
+    match /series/{seriesId} {
+      allow read: if true;
+      allow create: if isStaff() && isValidSeries(request.resource.data, seriesId);
+      allow update: if isStaff() &&
+                       isValidSeries(request.resource.data, seriesId) &&
+                       areImmutableFieldsUnchanged(['id', 'created_at']);
+      allow delete: if isStaff();
+    }
+
+    match /seasons/{seasonId} {
+      allow read: if true;
+      allow create: if isStaff() &&
+                       isValidSeason(request.resource.data, seasonId) &&
+                       exists(/databases/$(database)/documents/series/$(request.resource.data.series_id));
+      allow update: if isStaff() &&
+                       isValidSeason(request.resource.data, seasonId) &&
+                       areImmutableFieldsUnchanged(['id', 'series_id', 'created_at']);
+      allow delete: if isStaff();
+    }
+
+    match /episodes/{episodeId} {
+      allow read: if true;
+      allow create: if isStaff() &&
+                       isValidEpisode(request.resource.data, episodeId) &&
+                       exists(/databases/$(database)/documents/seasons/$(request.resource.data.season_id));
+      allow update: if isStaff() &&
+                       isValidEpisode(request.resource.data, episodeId) &&
+                       areImmutableFieldsUnchanged(['id', 'series_id', 'season_id', 'created_at']);
+      allow delete: if isStaff();
+    }
+
+    match /stories/{storyId} {
+      allow read: if true;
+      allow create: if isStaff() && isValidStory(request.resource.data, storyId);
+      allow update: if isStaff() &&
+                       isValidStory(request.resource.data, storyId) &&
+                       areImmutableFieldsUnchanged(['id', 'created_at']);
+      allow delete: if isStaff();
+    }
+
+    match /games/{gameId} {
+      allow read: if true;
+      allow create: if isStaff() && isValidGame(request.resource.data, gameId);
+      allow update: if isStaff() &&
+                       isValidGame(request.resource.data, gameId) &&
+                       areImmutableFieldsUnchanged(['id', 'created_at']);
+      allow delete: if isStaff();
+    }
+
+    match /live_channels/{channelId} {
+      allow read: if true;
+      allow create: if isStaff() && isValidLiveChannel(request.resource.data, channelId);
+      allow update: if isStaff() &&
+                       isValidLiveChannel(request.resource.data, channelId) &&
+                       areImmutableFieldsUnchanged(['id', 'created_at']);
+      allow delete: if isStaff();
+    }
+
+    match /adult_groups/{groupId} {
+      allow read: if true;
+      allow create: if isStaff() && isValidAdultGroup(request.resource.data, groupId);
+      allow update: if isStaff() &&
+                       isValidAdultGroup(request.resource.data, groupId) &&
+                       areImmutableFieldsUnchanged(['id', 'created_at']);
+      allow delete: if isStaff();
+    }
+
+    match /mods/{modId} {
+      allow read: if isStaff();
+      allow create: if isStaff() && isValidMod(request.resource.data, modId);
+      allow update: if isStaff() &&
+                       isValidMod(request.resource.data, modId) &&
+                       areImmutableFieldsUnchanged(['id', 'created_at']);
+      allow delete: if isStaff();
+    }
+
+    match /admin_settings/{settingId} {
+      // Only explicitly non-sensitive storefront config docs are publicly readable.
+      // Sensitive docs (`cdn_token`, `contentSync`, or unknown IDs) require staff/admin auth.
+      allow read: if settingId in [
+                       'controlCenter',
+                       'toggleControls',
+                       'packages',
+                       'packages_livetv',
+                       'movie_sort_orders'
+                     ] || isStaff();
+      allow create: if isAdmin() && isValidAdminSetting(request.resource.data, settingId);
+      allow update: if isAdmin() &&
+                       isValidAdminSetting(request.resource.data, settingId) &&
+                       areImmutableFieldsUnchanged(['id']);
+      allow delete: if isAdmin();
+    }
+
+    // ===============================================================
+    // Group B: Sensitive PII, RBAC, Financial & User Collections
+    // ===============================================================
+
+    match /admins/{adminId} {
+      allow read: if isOwner(adminId) || isAdmin();
+      allow create: if isAdmin() && isValidAdmin(request.resource.data, adminId);
+      allow update: if isValidAdmin(request.resource.data, adminId) && (
+                       (isAdmin() && areImmutableFieldsUnchanged(['id', 'created_at'])) ||
+                       (isOwner(adminId) &&
+                        isStaff() &&
+                        request.resource.data.diff(resource.data).affectedKeys().hasOnly(['last_login_at']))
+                     );
+      allow delete: if isAdmin() && request.auth.uid != adminId;
+    }
+
+    match /rahapremium_users/{userId} {
+      allow read: if isOwner(userId) || isAdmin();
+
+      allow create: if isValidUser(request.resource.data, userId) && (
+                       (isOwner(userId) && isSafeSelfRegistration(request.resource.data)) ||
+                       isAdmin()
+                     );
+
+      // Users may ONLY update safe profile & session fields (never roles, subscriptions,
+      // payment_history, content_accesses, phone_number, is_blocked, or qr_token).
+      allow update: if isValidUser(request.resource.data, userId) && (
+                       (isOwner(userId) &&
+                        (!('is_blocked' in resource.data) || resource.data.is_blocked != true) &&
+                        request.resource.data.diff(resource.data).affectedKeys().hasOnly([
+                          'display_name',
+                          'username',
+                          'profile_photo_url',
+                          'last_login_at',
+                          'updated_at',
+                          'current_device_id',
+                          'active_sessions'
+                        ])) ||
+                       (isAdmin() && areImmutableFieldsUnchanged(['id', 'created_at']))
+                     );
+
+      allow delete: if isAdmin();
+    }
+
+    match /users/{userId} {
+      allow read: if isOwner(userId) || isAdmin();
+      allow create: if isAdmin() && isValidLegacyUser(request.resource.data, userId);
+      allow update: if isAdmin() &&
+                       isValidLegacyUser(request.resource.data, userId) &&
+                       areImmutableFieldsUnchanged(['uid', 'createdAt']);
+      allow delete: if isAdmin();
+    }
+
+    match /payments/{paymentId} {
+      allow read: if isDocOwner() || isAdmin();
+
+      allow create: if isValidPayment(request.resource.data, paymentId) && (
+                       (isAuthenticated() &&
+                        uidUnchanged() &&
+                        request.resource.data.user_id == request.auth.uid &&
+                        request.resource.data.status == 'pending' &&
+                        isPositive('amount') &&
+                        (!('is_manually_completed' in request.resource.data) || request.resource.data.is_manually_completed == false) &&
+                        (!('completed_at' in request.resource.data) || request.resource.data.completed_at == null) &&
+                        (!('completed_by' in request.resource.data) || request.resource.data.completed_by == null) &&
+                        (!('failed_at' in request.resource.data) || request.resource.data.failed_at == null) &&
+                        (!('cancelled_at' in request.resource.data) || request.resource.data.cancelled_at == null) &&
+                        (!('order_id' in request.resource.data) || request.resource.data.order_id == null)) ||
+                       isAdmin()
+                     );
+
+      allow update: if isAdmin() &&
+                       isValidPayment(request.resource.data, paymentId) &&
+                       'status' in resource.data &&
+                       validPaymentStatusTransition(resource.data.status, request.resource.data.status) &&
+                       areImmutableFieldsUnchanged(['id', 'created_at', 'amount', 'payment_type']);
+
+      allow delete: if isAdmin();
+    }
+
+    match /game_accesses/{accessId} {
+      allow read: if isDocOwner() || isAdmin();
+      allow create: if isAdmin() && isValidGameAccess(request.resource.data, accessId);
+      allow update: if isValidGameAccess(request.resource.data, accessId) && (
+                       (isAdmin() && areImmutableFieldsUnchanged(['id', 'user_id', 'game_id', 'payment_id', 'transaction_id', 'created_at'])) ||
+                       (isDocOwner() &&
+                        uidNotModified() &&
+                        request.resource.data.diff(resource.data).affectedKeys().hasOnly(['is_active']) &&
+                        'is_active' in resource.data &&
+                        resource.data.is_active == true &&
+                        request.resource.data.is_active == false)
+                     );
+      allow delete: if isAdmin();
+    }
+
+    match /watch_history/{historyId} {
+      allow read: if isDocOwner() || isAdmin();
+      allow create: if isAuthenticated() &&
+                       uidUnchanged() &&
+                       request.resource.data.user_id == request.auth.uid &&
+                       isValidWatchHistory(request.resource.data, historyId);
+      allow update: if isDocOwner() &&
+                       uidNotModified() &&
+                       isValidWatchHistory(request.resource.data, historyId) &&
+                       areImmutableFieldsUnchanged(['id', 'user_id', 'content_type', 'movie_id', 'series_id', 'episode_id', 'created_at']);
+      allow delete: if isDocOwner() || isAdmin();
+    }
+
+    match /feedbacks/{feedbackId} {
+      allow read: if isAuthenticated();
+
+      allow create: if isAuthenticated() &&
+                       uidUnchanged() &&
+                       request.resource.data.user_id == request.auth.uid &&
+                       request.resource.data.is_edited == false &&
+                       request.resource.data.is_deleted == false &&
+                       request.resource.data.likes.size() == 0 &&
+                       request.resource.data.loves.size() == 0 &&
+                       request.resource.data.replies.size() == 0 &&
+                       isValidFeedback(request.resource.data, feedbackId);
+
+      allow update: if isValidFeedback(request.resource.data, feedbackId) &&
+                       uidNotModified() &&
+                       areImmutableFieldsUnchanged(['id', 'user_id', 'created_at']) && (
+                       isStaff() ||
+                       (isDocOwner() &&
+                        request.resource.data.diff(resource.data).affectedKeys().hasOnly(['content', 'is_edited', 'is_deleted', 'updated_at'])) ||
+                       (isAuthenticated() &&
+                        'likes' in resource.data &&
+                        'loves' in resource.data &&
+                        request.resource.data.diff(resource.data).affectedKeys().hasOnly(['likes', 'loves', 'updated_at']) &&
+                        isValidSelfReactionList(resource.data.likes, request.resource.data.likes) &&
+                        isValidSelfReactionList(resource.data.loves, request.resource.data.loves)) ||
+                       (isAuthenticated() &&
+                        'replies' in resource.data &&
+                        request.resource.data.diff(resource.data).affectedKeys().hasOnly(['replies', 'updated_at']) &&
+                        isValidReplyAppend(resource.data.replies, request.resource.data.replies, feedbackId))
+                     );
+
+      allow delete: if isAdmin();
+    }
+
+    match /qr_login_sessions/{sessionId} {
+      allow read: if isAdmin() || isDocOwner();
+      allow create: if isAdmin() && isValidQrSession(request.resource.data, sessionId);
+      allow update: if isValidQrSession(request.resource.data, sessionId) &&
+                       areImmutableFieldsUnchanged(['id', 'expires_at', 'created_at']) && (
+                       isAdmin() ||
+                       (isAuthenticated() &&
+                        'status' in resource.data &&
+                        resource.data.status == 'pending' &&
+                        request.resource.data.status == 'approved' &&
+                        request.resource.data.user_id == request.auth.uid)
+                     );
+      allow delete: if isAdmin();
+    }
+
+    // ===============================================================
+    // Default Deny Catch-All (Blocks `test`, `feedback`, & any unknown paths)
+    // ===============================================================
+    match /{document=**} {
+      allow read, write: if false;
+    }
+  }
+}

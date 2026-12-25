@@ -4,9 +4,11 @@ import React, { useEffect, useState, useRef, useCallback, useMemo } from 'react'
 import MainLayout from '@/components/MainLayout';
 import { useAuth } from '@/contexts/AuthContext';
 import { useLanguage } from '@/contexts/LanguageContext';
+import { usePlatformControls } from '@/contexts/PlatformControlContext';
+import { isContentFree } from '@/lib/subscriptions';
 import {
   Play, Clapperboard, MonitorPlay, ChevronLeft, ChevronRight, Gamepad2,
-  Star, Sparkles, ArrowRight, Search,
+  Star, Sparkles, ArrowRight, Search, Languages, Film, Lock,
 } from 'lucide-react';
 import { useRouter } from 'next/navigation';
 import Link from 'next/link';
@@ -23,14 +25,17 @@ function ContentCard({
   item,
   type,
   index,
+  allContentFree = false,
 }: {
   item: Movie | Series | Game;
   type: 'movies' | 'series' | 'games';
   index: number;
+  allContentFree?: boolean;
 }) {
   const isMovie = type === 'movies';
   const isGame = type === 'games';
   const href = isGame ? `/games/${item.id}` : `/${type}/${item.id}`;
+  const isItemFree = !isGame && (allContentFree || isContentFree(item as Movie | Series));
 
   return (
     <div className="flex-shrink-0 w-36 sm:w-40">
@@ -56,10 +61,35 @@ function ContentCard({
             <div className="absolute inset-x-0 bottom-0 h-1/3 bg-gradient-to-t from-black/60 to-transparent pointer-events-none" />
 
             {/* Rating badge */}
-            {'rating' in item && item.rating && (
+            {'rating' in item && item.rating ? (
               <div className="absolute top-2 right-2 bg-black/70 backdrop-blur-sm rounded-full px-2 py-0.5 flex items-center gap-1">
                 <Star size={10} className="fill-blue-400 text-blue-400" />
                 <span className="text-xs font-bold text-white">{(item.rating as number).toFixed(1)}</span>
+              </div>
+            ) : null}
+
+            {/* Movie language badge */}
+            {isMovie && 'language' in item && (
+              <div className="absolute top-2 left-2 bg-black/70 backdrop-blur-sm rounded-full px-2 py-0.5 border border-white/10">
+                <span className="text-[10px] font-bold tracking-wide text-blue-300">
+                  {(item.language || '').toLowerCase() === 'en' ? 'ENG' : 'TAFSIRI'}
+                </span>
+              </div>
+            )}
+
+            {/* Free vs Paid access pill */}
+            {!isGame && (
+              <div className="absolute bottom-2 left-2">
+                {isItemFree ? (
+                  <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-green-500/85 text-white shadow">
+                    FREE
+                  </span>
+                ) : (
+                  <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-amber-500/90 text-white shadow inline-flex items-center gap-1">
+                    <Lock size={9} />
+                    PAID
+                  </span>
+                )}
               </div>
             )}
           </div>
@@ -82,12 +112,16 @@ function ScrollSection({
   items,
   type,
   seeAllHref,
+  emptyMessage,
+  allContentFree = false,
 }: {
   id: string;
   title: React.ReactNode;
   items: (Movie | Series | Game)[];
   type: 'movies' | 'series' | 'games';
   seeAllHref?: string;
+  emptyMessage?: string;
+  allContentFree?: boolean;
 }) {
   const scrollRef = useRef<HTMLDivElement>(null);
   const [canScrollLeft, setCanScrollLeft] = useState(false);
@@ -120,7 +154,7 @@ function ScrollSection({
     scrollRef.current?.scrollBy({ left: dir === 'left' ? -320 : 320, behavior: 'smooth' });
   };
 
-  if (items.length === 0) return null;
+  if (items.length === 0 && !emptyMessage) return null;
 
   return (
     <section className="mb-8">
@@ -128,7 +162,7 @@ function ScrollSection({
         <h2 className="text-base md:text-lg font-bold text-white flex items-center gap-2">
           {title}
         </h2>
-        {seeAllHref && (
+        {seeAllHref && items.length > 0 && (
           <Link
             href={seeAllHref}
             className="text-xs font-semibold text-blue-400 flex items-center gap-1"
@@ -138,34 +172,40 @@ function ScrollSection({
         )}
       </div>
 
-      <div className="relative">
-        {canScrollLeft && (
-          <button
-            onClick={() => scroll('left')}
-            className="absolute left-0 top-1/3 -translate-y-1/2 z-10 w-7 h-7 bg-black/80 backdrop-blur-sm rounded-full flex items-center justify-center text-white shadow-lg border border-white/10"
-          >
-            <ChevronLeft size={15} />
-          </button>
-        )}
-        <div
-          ref={scrollRef}
-          className="flex gap-3 overflow-x-auto pb-1"
-          style={{ scrollbarWidth: 'none', msOverflowStyle: 'none' }}
-        >
-          {items.map((item, index) => (
-            <ContentCard key={item.id} item={item} type={type} index={index} />
-          ))}
-          <div className="flex-shrink-0 w-1" />
+      {items.length === 0 ? (
+        <div className="rounded-2xl border border-white/10 bg-dark-800/40 px-4 py-6 text-center text-sm text-white/50">
+          {emptyMessage}
         </div>
-        {canScrollRight && (
-          <button
-            onClick={() => scroll('right')}
-            className="absolute right-0 top-1/3 -translate-y-1/2 z-10 w-7 h-7 bg-black/80 backdrop-blur-sm rounded-full flex items-center justify-center text-white shadow-lg border border-white/10"
+      ) : (
+        <div className="relative">
+          {canScrollLeft && (
+            <button
+              onClick={() => scroll('left')}
+              className="absolute left-0 top-1/3 -translate-y-1/2 z-10 w-7 h-7 bg-black/80 backdrop-blur-sm rounded-full flex items-center justify-center text-white shadow-lg border border-white/10"
+            >
+              <ChevronLeft size={15} />
+            </button>
+          )}
+          <div
+            ref={scrollRef}
+            className="flex gap-3 overflow-x-auto pb-1"
+            style={{ scrollbarWidth: 'none', msOverflowStyle: 'none' }}
           >
-            <ChevronRight size={15} />
-          </button>
-        )}
-      </div>
+            {items.map((item, index) => (
+              <ContentCard key={item.id} item={item} type={type} index={index} allContentFree={allContentFree} />
+            ))}
+            <div className="flex-shrink-0 w-1" />
+          </div>
+          {canScrollRight && (
+            <button
+              onClick={() => scroll('right')}
+              className="absolute right-0 top-1/3 -translate-y-1/2 z-10 w-7 h-7 bg-black/80 backdrop-blur-sm rounded-full flex items-center justify-center text-white shadow-lg border border-white/10"
+            >
+              <ChevronRight size={15} />
+            </button>
+          )}
+        </div>
+      )}
     </section>
   );
 }
@@ -174,6 +214,7 @@ function ScrollSection({
 export default function HomePage() {
   const { user, adminUser, loading } = useAuth();
   const { t } = useLanguage();
+  const { toggles: platformToggles } = usePlatformControls();
   const router = useRouter();
 
   const [movies, setMovies] = useState<Movie[]>([]);
@@ -231,7 +272,7 @@ export default function HomePage() {
   const heroTimerRef = useRef<ReturnType<typeof setInterval> | null>(null);
 
   useEffect(() => {
-    if (!loading && adminUser) router.push('/admin');
+    if (!loading && adminUser) router.push('/vibe');
   }, [adminUser, loading, router]);
 
   useEffect(() => {
@@ -273,6 +314,25 @@ export default function HomePage() {
     ...movies.slice(0, 5).map(m => ({ ...m, _type: 'movie' as const })),
     ...games.slice(0, 5).map(g => ({ ...g, _type: 'game' as const })),
   ], [movies, games]);
+
+  // Split movies into Movie Zilizotafsiriwa (Swahili) and English Movies
+  const translatedMovies = useMemo(
+    () =>
+      movies.filter((m) => {
+        const lang = (m.language || 'sw').trim().toLowerCase();
+        return lang !== 'en' && lang !== 'english';
+      }),
+    [movies]
+  );
+
+  const englishMovies = useMemo(
+    () =>
+      movies.filter((m) => {
+        const lang = (m.language || '').trim().toLowerCase();
+        return lang === 'en' || lang === 'english';
+      }),
+    [movies]
+  );
 
   // Tanzania Games first, then rest
   const tanzaniaGames = useMemo(() => games.filter(g => g.mode === 'Tanzania Game'), [games]);
@@ -372,6 +432,7 @@ export default function HomePage() {
                     title={<><Clapperboard size={18} className="text-blue-400" /><span>{t('movies')}</span></>}
                     items={searchResults.movies}
                     type="movies"
+                    allContentFree={platformToggles.allContentFree}
                   />
                 )}
                 {searchResults.series.length > 0 && (
@@ -380,6 +441,7 @@ export default function HomePage() {
                     title={<><MonitorPlay size={18} className="text-blue-400" /><span>{t('series')}</span></>}
                     items={searchResults.series}
                     type="series"
+                    allContentFree={platformToggles.allContentFree}
                   />
                 )}
               </div>
@@ -430,7 +492,11 @@ export default function HomePage() {
                               Featured
                             </span>
                             <span className="px-3 py-1 bg-white/10 backdrop-blur-sm rounded text-xs font-semibold text-white/90 border border-white/10">
-                              {item._type === 'game' ? 'Game' : 'Movie'}
+                              {item._type === 'game'
+                                ? 'Game'
+                                : (item.language || '').toLowerCase() === 'en'
+                                  ? 'English Movie'
+                                  : 'Movie Zilizotafsiriwa'}
                             </span>
                           </div>
 
@@ -482,15 +548,25 @@ export default function HomePage() {
 
             {/* ── Content Sections ──────────────────────────────────────────── */}
             <div className="space-y-1 pb-28">
-              {movies.length > 0 && (
-                <ScrollSection
-                  id="all-movies"
-                  title={<><Clapperboard size={18} className="text-blue-400" /><span>{t('movies')}</span></>}
-                  items={movies}
-                  type="movies"
-                  seeAllHref="/movies"
-                />
-              )}
+              <ScrollSection
+                id="movies-zilizotafsiriwa"
+                title={<><Languages size={18} className="text-yellow-400" /><span>{t('translatedMovies')}</span></>}
+                items={translatedMovies}
+                type="movies"
+                seeAllHref="/movies?lang=sw"
+                emptyMessage={t('willBeAddedSoon')}
+                allContentFree={platformToggles.allContentFree}
+              />
+
+              <ScrollSection
+                id="english-movies"
+                title={<><Film size={18} className="text-blue-400" /><span>{t('englishMovies')}</span></>}
+                items={englishMovies}
+                type="movies"
+                seeAllHref="/movies?lang=en"
+                emptyMessage={t('willBeAddedSoon')}
+                allContentFree={platformToggles.allContentFree}
+              />
 
               {series.length > 0 && (
                 <ScrollSection
@@ -499,6 +575,7 @@ export default function HomePage() {
                   items={series}
                   type="series"
                   seeAllHref="/series"
+                  allContentFree={platformToggles.allContentFree}
                 />
               )}
 

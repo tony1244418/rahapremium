@@ -22,79 +22,79 @@ export default function AdminSidebar({ isOpen, onClose }: AdminSidebarProps) {
     {
       icon: Home,
       label: 'Dashboard',
-      href: '/admin',
+      href: '/vibe',
       description: 'Overview and analytics'
     },
     {
       icon: Users,
       label: 'Manage Users',
-      href: '/admin/users',
+      href: '/vibe/users',
       description: 'User management and permissions'
     },
     {
       icon: Shield,
       label: 'Manage Admins',
-      href: '/admin/manage-admins',
+      href: '/vibe/manage-admins',
       description: 'Admin account management'
     },
     {
       icon: Film,
       label: 'Content Management',
-      href: '/admin/content',
+      href: '/vibe/content',
       description: 'Movies and series'
     },
     {
       icon: Gamepad2,
       label: 'Game Management',
-      href: '/admin/games',
+      href: '/vibe/games',
       description: 'Manage games and downloads'
     },
     {
       icon: Radio,
       label: 'Live TV Channels',
-      href: '/admin/live-channels',
+      href: '/vibe/live-channels',
       description: 'Manage live streaming channels'
     },
     {
       icon: CreditCard,
       label: 'Payment Management',
-      href: '/admin/payments',
+      href: '/vibe/payments',
       description: 'Subscriptions and payments'
     },
     {
       icon: Package,
       label: 'Package Settings',
-      href: '/admin/packages',
+      href: '/vibe/packages',
       description: 'Manage subscription prices'
     },
     {
       icon: BarChart3,
       label: 'Analytics',
-      href: '/admin/analytics',
+      href: '/vibe/analytics',
       description: 'Reports and insights'
     },
     {
       icon: MessageSquare,
       label: 'Community Feedback',
-      href: '/admin/feedback',
+      href: '/vibe/feedback',
       description: 'Manage user feedback and comments'
     },
     {
       icon: AlertTriangle,
       label: 'Adult Content',
-      href: '/admin/adult-content',
+      href: '/vibe/adult-content',
       description: 'Manage Zilizovuja and Ngono videos'
     },
     {
       icon: Settings,
       label: 'System Settings',
-      href: '/admin/settings',
+      href: '/vibe/settings',
       description: 'Configuration and preferences'
     },
     {
       icon: Key,
       label: 'CDN Token',
-      href: '/admin/cdn-token',
+      href: '/vibe/cdn-token',
       description: 'Global token management'
     }
   ];
@@ -103,19 +103,19 @@ export default function AdminSidebar({ isOpen, onClose }: AdminSidebarProps) {
     {
       icon: AlertCircle,
       label: 'Pending Payments',
-      href: '/admin/payments?filter=pending',
+      href: '/vibe/payments?filter=pending',
       color: 'text-primary-400'
     },
     {
       icon: Users,
       label: 'New Users',
-      href: '/admin/users?filter=new',
+      href: '/vibe/users?filter=new',
       color: 'text-blue-400'
     },
     {
       icon: Film,
       label: 'Add Content',
-      href: '/admin/content?action=add',
+      href: '/vibe/content?action=add',
       color: 'text-green-400'
     }
   ];

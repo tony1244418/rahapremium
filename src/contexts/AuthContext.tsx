@@ -1,7 +1,7 @@
 'use client';
 
 import React, { createContext, useContext, useState, useEffect, ReactNode } from 'react';
-import { supabase } from '@/lib/supabase';
+import { supabase, firebaseAuth, signInFirebaseWithCustomToken, signOutFirebaseAuth } from '@/lib/supabase';
 import { usePlatformControls } from './PlatformControlContext';
 import { User, AdminUser, AuthContextType } from '@/types';
 import { DEVICE_KICKED_EVENT } from '@/components/DeviceConflictModal';
@@ -73,8 +73,53 @@ export function AuthProvider({ children }: AuthProviderProps) {
 
       if (storedUid && storedPhone) {
         try {
-          const { data: userData, error } = await supabase.from('rahapremium_users').select('*').eq('id', storedUid).single();
-          if (userData && !error) {
+          const deviceId = getOrCreateDeviceId();
+          const deviceLabel = getDeviceLabel();
+
+          // Wait for Firebase Auth persistence before checking currentUser
+          await firebaseAuth.authStateReady();
+
+          let userData: any = null;
+
+          // If Firebase Auth session is missing or mismatched, restore via server Admin SDK
+          if (!firebaseAuth.currentUser || firebaseAuth.currentUser.uid !== storedUid) {
+            const res = await fetch('/api/auth/phone', {
+              method: 'POST',
+              headers: { 'Content-Type': 'application/json' },
+              body: JSON.stringify({
+                action: 'restore-session',
+                userId: storedUid,
+                phoneNumber: storedPhone,
+                deviceId,
+                deviceLabel,
+              }),
+            });
+            const json = await res.json();
+            if (!res.ok || !json?.success || !json?.customToken) {
+              localStorage.removeItem('supabase_uid');
+              localStorage.removeItem('supabase_phone');
+              return false;
+            }
+            await signInFirebaseWithCustomToken(json.customToken);
+            userData = json.user;
+          } else {
+            const { data, error } = await supabase.from('rahapremium_users').select('*').eq('id', storedUid).single();
+            if (!error && data) {
+              userData = data;
+              // Add/update this device in active_sessions
+              const limit = await getUserDeviceLimit(userData);
+              let sessions: ActiveSession[] = Array.isArray((userData as any).active_sessions) ? (userData as any).active_sessions : [];
+              sessions = sessions.filter(s => s.deviceId !== deviceId);
+              while (sessions.length >= limit) {
+                sessions.sort((a, b) => new Date(a.lastSeenAt).getTime() - new Date(b.lastSeenAt).getTime());
+                sessions.shift();
+              }
+              sessions.push({ deviceId, lastSeenAt: new Date().toISOString(), deviceLabel });
+              await supabase.from('rahapremium_users').update({ active_sessions: sessions, current_device_id: deviceId }).eq('id', storedUid);
+            }
+          }
+
+          if (userData) {
             const loadedUser: User = {
               ...(userData as any),
               uid: (userData as any).id,
@@ -93,21 +138,6 @@ export function AuthProvider({ children }: AuthProviderProps) {
               liveTvSubscription: (userData as any).live_tv_subscription || null,
               liveTvSubscriptionHistory: (userData as any).live_tv_subscription_history || [],
             };
-
-            // Add/update this device in active_sessions
-            const deviceId = getOrCreateDeviceId();
-            const deviceLabel = getDeviceLabel();
-            // Limit considers BOTH the general and Live TV subscriptions,
-            // using the admin-configured maxDevices per package.
-            const limit = await getUserDeviceLimit(userData);
-            let sessions: ActiveSession[] = Array.isArray((userData as any).active_sessions) ? (userData as any).active_sessions : [];
-            sessions = sessions.filter(s => s.deviceId !== deviceId);
-            while (sessions.length >= limit) {
-              sessions.sort((a, b) => new Date(a.lastSeenAt).getTime() - new Date(b.lastSeenAt).getTime());
-              sessions.shift();
-            }
-            sessions.push({ deviceId, lastSeenAt: new Date().toISOString(), deviceLabel });
-            await supabase.from('rahapremium_users').update({ active_sessions: sessions, current_device_id: deviceId }).eq('id', storedUid);
 
             setUser(loadedUser);
             setAdminUser(null);
@@ -143,25 +173,44 @@ export function AuthProvider({ children }: AuthProviderProps) {
       
       try {
         if (session?.user) {
-          // Check if this Supabase auth user is an admin in admins table
-          const { data: adminData } = await supabase.from('admins').select('*').eq('email', session.user.email).single();
-          
-          if (adminData && (adminData as any).is_active) {
-            const admin: AdminUser = {
-              uid: (adminData as any).id,
-              email: (adminData as any).email,
-              displayName: (adminData as any).display_name || session.user.user_metadata?.display_name || '',
-              role: (adminData as any).role || 'admin',
-              permissions: (adminData as any).permissions || ['manage_content', 'manage_users', 'view_analytics', 'manage_subscriptions'],
-              createdAt: toDate((adminData as any).created_at),
-              lastLoginAt: toDate((adminData as any).last_login_at),
-              isActive: (adminData as any).is_active
-            };
-            setAdminUser(admin);
-            setUser(null);
+          await firebaseAuth.authStateReady();
+          // Require an active matching Firebase Auth user so Firestore admin rules succeed
+          if (firebaseAuth.currentUser && firebaseAuth.currentUser.uid === session.user.id) {
+            let adminData: any = null;
+            const byId = await supabase.from('admins').select('*').eq('id', session.user.id).maybeSingle();
+            if (!byId.error && byId.data) {
+              adminData = byId.data;
+            } else if (session.user.email) {
+              const byEmail = await supabase.from('admins').select('*').eq('email', session.user.email).maybeSingle();
+              if (!byEmail.error && byEmail.data) {
+                adminData = byEmail.data;
+              }
+            }
+
+            if (adminData && adminData.is_active !== false) {
+              const admin: AdminUser = {
+                uid: adminData.id,
+                email: adminData.email,
+                displayName: adminData.display_name || session.user.user_metadata?.display_name || '',
+                role: adminData.role || 'admin',
+                permissions: adminData.permissions || ['manage_content', 'manage_users', 'view_analytics', 'manage_subscriptions'],
+                createdAt: toDate(adminData.created_at),
+                lastLoginAt: toDate(adminData.last_login_at),
+                isActive: adminData.is_active
+              };
+              setAdminUser(admin);
+              setUser(null);
+            } else {
+              await checkLocalSession();
+            }
           } else {
-            // Not an admin, check local storage for standard users
-            await checkLocalSession();
+            // Stale localStorage admin session without Firebase Auth — clear it
+            localStorage.removeItem('supabase_auth_session');
+            const sessionRestored = await checkLocalSession();
+            if (!sessionRestored) {
+              setUser(null);
+              setAdminUser(null);
+            }
           }
         } else {
           const sessionRestored = await checkLocalSession();
@@ -252,16 +301,12 @@ export function AuthProvider({ children }: AuthProviderProps) {
           liveTvSubscriptionHistory: (data as any).live_tv_subscription_history || [],
         };
 
-        // Check subscription expiry
+        // Check subscription expiry (client-side UI reflection; authoritative writes happen server-side)
         if (updatedUser.subscription && updatedUser.subscription.isActive) {
           const now = new Date();
           const endDate = new Date(updatedUser.subscription.endDate);
           if (endDate <= now) {
             updatedUser.subscription.isActive = false;
-            await supabase
-              .from('rahapremium_users')
-              .update({ subscription: updatedUser.subscription })
-              .eq('id', updatedUser.uid);
           }
         }
 
@@ -276,141 +321,82 @@ export function AuthProvider({ children }: AuthProviderProps) {
   }, []); // eslint-disable-line react-hooks/exhaustive-deps
 
   const checkPhoneExists = async (phoneNumber: string): Promise<boolean> => {
-    const { data } = await supabase.from('rahapremium_users').select('id').eq('phone_number', phoneNumber).limit(1);
-    return !!(data && (data as any).length > 0);
+    const res = await fetch('/api/auth/phone', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ action: 'check-phone', phoneNumber }),
+    });
+    const json = await res.json();
+    if (!res.ok || !json?.success) {
+      throw new Error(json?.error || 'FAILED_CHECK_PHONE');
+    }
+    return Boolean(json.exists);
   };
 
   const checkUsernameExists = async (username: string): Promise<boolean> => {
-    const { data } = await supabase.from('rahapremium_users').select('id').eq('username', username).limit(1);
-    return !!(data && (data as any).length > 0);
+    const res = await fetch('/api/auth/phone', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ action: 'check-username', username }),
+    });
+    const json = await res.json();
+    return Boolean(json?.exists);
   };
 
   const signInWithPhone = async (phoneNumber: string, username?: string, displayName?: string) => {
     try {
-      const phoneExists = await checkPhoneExists(phoneNumber);
+      const deviceId = getOrCreateDeviceId();
+      const deviceLabel = getDeviceLabel();
 
-      if (!phoneExists && (!username || !displayName)) {
-        throw new Error('NEW_USER_NEEDS_INFO');
-      }
-
-      if (!phoneExists) {
-        if (platformControlsLoading) {
-          throw new Error('REGISTRATION_UNAVAILABLE');
-        }
-
-        if (!platformToggles.registrations) {
-          throw new Error('REGISTRATION_DISABLED');
-        }
-
-        if (!username || !displayName) {
-          throw new Error('Username and display name are required for new users');
-        }
-
-        const usernameExists = await checkUsernameExists(username);
-        if (usernameExists) {
-          throw new Error('USERNAME_TAKEN');
-        }
-
-        const userId = `user_${Date.now()}_${Math.random().toString(36).substr(2, 9)}`;
-        const newUserPayload = {
-          id: userId,
-          phone_number: phoneNumber,
-          display_name: displayName,
-          username: username,
-          is_blocked: false,
-          is_adult: true, // Auto-verified for adult content
-          role: 'user',
-          created_at: new Date().toISOString(),
-          last_login_at: new Date().toISOString()
-        };
-
-        const { error } = await supabase.from('rahapremium_users').insert(newUserPayload);
-        if (error) throw error;
-
-        // Claim device session for new user
-        const newDeviceId = getOrCreateDeviceId();
-        await supabase
-          .from('rahapremium_users')
-          .update({ current_device_id: newDeviceId })
-          .eq('id', userId);
-
-        localStorage.setItem('supabase_uid', userId);
-        localStorage.setItem('supabase_phone', phoneNumber);
-
-        const newUser: User = {
-          uid: userId,
+      const res = await fetch('/api/auth/phone', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          action: 'authenticate',
           phoneNumber,
-          displayName,
           username,
-          profilePhotoURL: null,
-          subscription: null,
-          createdAt: new Date(),
-          lastLoginAt: new Date(),
-          isBlocked: false,
-          isAdult: true, // Auto-verified for adult content
-          subscriptionHistory: [],
-          paymentHistory: [],
-          contentAccesses: []
-        };
+          displayName,
+          deviceId,
+          deviceLabel,
+        }),
+      });
+      const json = await res.json();
 
-        setUser(newUser);
-        return { isNewUser: true, user: newUser };
-      } else {
-        const { data: userData, error } = await supabase.from('rahapremium_users').select('*').eq('phone_number', phoneNumber).single();
-        if (error || !userData) {
-          throw new Error('INVALID_CREDENTIALS');
-        }
-
-        if ((userData as any).is_blocked) {
-          throw new Error('ACCOUNT_BLOCKED');
-        }
-
-        // Claim device session — adds to active_sessions with plan-based limit.
-        // Limit considers BOTH the general and Live TV subscriptions, using the
-        // admin-configured maxDevices per package.
-        const deviceId = getOrCreateDeviceId();
-        const deviceLabel = getDeviceLabel();
-        const limit = await getUserDeviceLimit(userData);
-        let sessions: ActiveSession[] = Array.isArray((userData as any).active_sessions) ? (userData as any).active_sessions : [];
-        sessions = sessions.filter(s => s.deviceId !== deviceId);
-        while (sessions.length >= limit) {
-          sessions.sort((a, b) => new Date(a.lastSeenAt).getTime() - new Date(b.lastSeenAt).getTime());
-          sessions.shift();
-        }
-        sessions.push({ deviceId, lastSeenAt: new Date().toISOString(), deviceLabel });
-        await supabase
-          .from('rahapremium_users')
-          .update({
-            last_login_at: new Date().toISOString(),
-            current_device_id: deviceId,
-            active_sessions: sessions,
-          })
-          .eq('id', (userData as any).id);
-
-        localStorage.setItem('supabase_uid', (userData as any).id);
-        localStorage.setItem('supabase_phone', phoneNumber);
-
-        const loggedInUser: User = {
-          ...(userData as any),
-          uid: (userData as any).id,
-          phoneNumber: (userData as any).phone_number,
-          displayName: (userData as any).display_name,
-          profilePhotoURL: (userData as any).profile_photo_url,
-          isBlocked: (userData as any).is_blocked,
-          isAdult: true, // Auto-verified for adult content
-          createdAt: toDate((userData as any).created_at),
-          lastLoginAt: new Date(),
-          subscription: (userData as any).subscription,
-          subscriptionHistory: (userData as any).subscription_history || [],
-          paymentHistory: (userData as any).payment_history || [],
-          contentAccesses: (userData as any).content_accesses || [],
-          liveTvSubscription: (userData as any).live_tv_subscription || null,
-          liveTvSubscriptionHistory: (userData as any).live_tv_subscription_history || [],
-        };
-
-        setUser(loggedInUser);
-        return { isNewUser: false, user: loggedInUser };
+      if (!res.ok || !json?.success) {
+        throw new Error(json?.error || 'AUTH_FAILED');
       }
+
+      // Sign into real Firebase Authentication so Firestore rules recognize request.auth.uid
+      if (json.customToken) {
+        await signInFirebaseWithCustomToken(json.customToken);
+      }
+
+      const userData = json.user as any;
+      localStorage.setItem('supabase_uid', userData.id);
+      localStorage.setItem('supabase_phone', userData.phone_number || phoneNumber);
+
+      const authedUser: User = {
+        ...userData,
+        uid: userData.id,
+        phoneNumber: userData.phone_number || phoneNumber,
+        displayName: userData.display_name || displayName || '',
+        username: userData.username || username || '',
+        profilePhotoURL: userData.profile_photo_url ?? null,
+        isBlocked: Boolean(userData.is_blocked),
+        isAdult: true,
+        createdAt: toDate(userData.created_at),
+        lastLoginAt: toDate(userData.last_login_at),
+        subscription: userData.subscription || null,
+        subscriptionHistory: userData.subscription_history || [],
+        paymentHistory: userData.payment_history || [],
+        contentAccesses: userData.content_accesses || [],
+        liveTvSubscription: userData.live_tv_subscription || null,
+        liveTvSubscriptionHistory: userData.live_tv_subscription_history || [],
+      };
+
+      setUser(authedUser);
+      setAdminUser(null);
+      return { isNewUser: Boolean(json.isNewUser), user: authedUser };
     } catch (error: any) {
       console.error('Sign in error:', error);
       throw error;
@@ -430,18 +416,26 @@ export function AuthProvider({ children }: AuthProviderProps) {
 
       if (!supabaseUser) throw new Error('ADMIN_NOT_FOUND');
 
-      // Check if admin exists in admins table
-      const { data: adminRecord } = await supabase.from('admins').select('*').eq('email', email).single();
-      
+      // Check if admin exists in admins table (lookup by UID first, then email)
+      let adminRecord: any = null;
+      if (supabaseUser.id) {
+        const byId = await supabase.from('admins').select('*').eq('id', supabaseUser.id).maybeSingle();
+        if (!byId.error && byId.data) adminRecord = byId.data;
+      }
+      if (!adminRecord && supabaseUser.email) {
+        const byEmail = await supabase.from('admins').select('*').eq('email', supabaseUser.email).maybeSingle();
+        if (!byEmail.error && byEmail.data) adminRecord = byEmail.data;
+      }
+
       if (!adminRecord) {
         throw new Error('ADMIN_NOT_FOUND');
       }
-      
-      if (!(adminRecord as any).is_active) {
+
+      if (adminRecord.is_active === false) {
         throw new Error('ADMIN_DEACTIVATED');
       }
 
-      await supabase.from('admins').update({ last_login_at: new Date().toISOString() }).eq('id', (adminRecord as any).id);
+      await supabase.from('admins').update({ last_login_at: new Date().toISOString() }).eq('id', adminRecord.id);
 
       const admin: AdminUser = {
         uid: (adminRecord as any).id,
@@ -483,6 +477,7 @@ export function AuthProvider({ children }: AuthProviderProps) {
       localStorage.removeItem('supabase_phone');
       setUser(null);
       setAdminUser(null);
+      await signOutFirebaseAuth().catch(() => {});
       await supabase.auth.signOut();
     } catch (error) {
       console.error('Sign out error:', error);
@@ -548,9 +543,9 @@ export function AuthProvider({ children }: AuthProviderProps) {
       if (data.displayName !== undefined) updatePayload.display_name = data.displayName;
       if (data.username !== undefined) updatePayload.username = data.username;
       if (data.profilePhotoURL !== undefined) updatePayload.profile_photo_url = data.profilePhotoURL;
-      if (data.phoneNumber !== undefined) updatePayload.phone_number = data.phoneNumber;
       
-      await supabase.from('rahapremium_users').update(updatePayload).eq('id', user.uid);
+      const { error } = await supabase.from('rahapremium_users').update(updatePayload).eq('id', user.uid);
+      if (error) throw error;
       setUser({ ...user, ...data });
     } catch (error) {
       console.error('Update profile error:', error);

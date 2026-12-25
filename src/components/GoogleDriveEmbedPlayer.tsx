@@ -402,11 +402,16 @@ export const GoogleDriveEmbedPlayer: React.FC<GoogleDriveEmbedPlayerProps> = ({
               {isDirectVideoFile(videoUrl) ? (
                 <video
                   src={getEmbedUrl()}
+                  poster={movie.thumbnailUrl || undefined}
                   className="w-full h-full bg-black"
                   controls
                   autoPlay
                   playsInline
+                  preload="metadata"
+                  crossOrigin="anonymous"
                   controlsList="nodownload"
+                  onLoadedMetadata={handleIframeLoad}
+                  onCanPlay={handleIframeLoad}
                   onLoadedData={handleIframeLoad}
                   onError={handleIframeError}
                   style={{
@@ -513,9 +518,9 @@ export const GoogleDriveEmbedPlayer: React.FC<GoogleDriveEmbedPlayerProps> = ({
             </div>
           )}
 
-          {/* Controls Overlay - Mobile Optimized */}
+          {/* Controls Overlay - Only for iframe players so native <video> controls stay unobstructed */}
           <AnimatePresence>
-            {showControls && !error && (
+            {showControls && !error && !isDirectVideoFile(videoUrl) && (
               <motion.div
                 initial={{ opacity: 0 }}
                 animate={{ opacity: 1 }}

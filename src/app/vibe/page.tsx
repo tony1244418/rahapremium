@@ -65,7 +65,7 @@ export default function AdminDashboard() {
       icon: Users,
       color: 'text-blue-400',
       bgColor: 'bg-blue-500/20',
-      href: '/admin/users'
+      href: '/vibe/users'
     },
     {
       title: 'Active Subscriptions',
@@ -73,7 +73,7 @@ export default function AdminDashboard() {
       icon: CheckCircle,
       color: 'text-green-400',
       bgColor: 'bg-green-500/20',
-      href: '/admin/users'
+      href: '/vibe/users'
     },
     {
       title: 'Total Revenue',
@@ -81,7 +81,7 @@ export default function AdminDashboard() {
       icon: DollarSign,
       color: 'text-yellow-400',
       bgColor: 'bg-yellow-500/20',
-      href: '/admin/payments'
+      href: '/vibe/payments'
     },
     {
       title: 'Monthly Revenue',
@@ -89,7 +89,7 @@ export default function AdminDashboard() {
       icon: TrendingUp,
       color: 'text-primary-400',
       bgColor: 'bg-primary-500/20',
-      href: '/admin/payments'
+      href: '/vibe/payments'
     },
     {
       title: 'Movies',
@@ -97,7 +97,7 @@ export default function AdminDashboard() {
       icon: Film,
       color: 'text-red-400',
       bgColor: 'bg-red-500/20',
-      href: '/admin/content'
+      href: '/vibe/content'
     },
     {
       title: 'TV Series',
@@ -105,7 +105,7 @@ export default function AdminDashboard() {
       icon: Tv,
       color: 'text-primary-400',
       bgColor: 'bg-primary-500/20',
-      href: '/admin/content'
+      href: '/vibe/content'
     },
     {
       title: 'Pending Payments',
@@ -113,7 +113,7 @@ export default function AdminDashboard() {
       icon: Clock,
       color: 'text-primary-400',
       bgColor: 'bg-primary-500/20',
-      href: '/admin/payments'
+      href: '/vibe/payments'
     },
     {
       title: 'Blocked Users',
@@ -121,7 +121,7 @@ export default function AdminDashboard() {
       icon: Ban,
       color: 'text-red-500',
       bgColor: 'bg-red-600/20',
-      href: '/admin/users'
+      href: '/vibe/users'
     }
   ];
 
@@ -130,49 +130,49 @@ export default function AdminDashboard() {
       title: 'Add Content',
       description: 'Upload new movies or TV series',
       icon: Film,
-      href: '/admin/content?action=add&tab=movies',
+      href: '/vibe/content?action=add&tab=movies',
       color: 'bg-primary-gradient'
     },
     {
       title: 'Add Game',
       description: 'Upload new games',
       icon: Gamepad2,
-      href: '/admin/content?action=add&tab=games',
+      href: '/vibe/content?action=add&tab=games',
       color: 'bg-primary-gradient'
     },
     {
       title: 'Content Management',
       description: 'Manage existing content and categories',
       icon: Tv,
-      href: '/admin/content',
+      href: '/vibe/content',
       color: 'bg-primary-gradient'
     },
     {
       title: 'Manage Users',
       description: 'View, block, unblock, and manage user accounts',
       icon: Users,
-      href: '/admin/users',
+      href: '/vibe/users',
       color: 'bg-blue-gradient'
     },
     {
       title: 'Manage Admins',
       description: 'Add and manage administrator accounts',
       icon: Shield,
-      href: '/admin/manage-admins',
+      href: '/vibe/manage-admins',
       color: 'bg-gray-gradient'
     },
     {
       title: 'Payment Management',
       description: 'Process payments and manage subscriptions',
       icon: CreditCard,
-      href: '/admin/payments',
+      href: '/vibe/payments',
       color: 'bg-accent-gradient'
     },
     {
       title: 'System Settings',
       description: 'Configure system settings and preferences',
       icon: Shield,
-      href: '/admin/settings',
+      href: '/vibe/settings',
       color: 'bg-red-gradient'
     }
   ];
@@ -322,7 +322,7 @@ export default function AdminDashboard() {
                     You have {analytics?.pendingPayments} pending payment(s) that require attention.
                   </p>
                   <Link
-                    href="/admin/payments"
+                    href="/vibe/payments"
                     className="button-primary px-4 py-2 text-sm"
                   >
                     Review Payments

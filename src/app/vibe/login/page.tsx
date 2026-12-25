@@ -3,7 +3,7 @@
 import React, { useState, Suspense } from 'react';
 import { useAuth } from '@/contexts/AuthContext';
 import { useLanguage } from '@/contexts/LanguageContext';
-import { Mail, Lock, Eye, EyeOff, Shield } from 'lucide-react';
+import { User, Lock, Eye, EyeOff, Shield } from 'lucide-react';
 import { useRouter, useSearchParams } from 'next/navigation';
 import Image from 'next/image';
 
@@ -12,7 +12,7 @@ function AdminLoginContent() {
   const { t } = useLanguage();
   const router = useRouter();
   const searchParams = useSearchParams();
-  const redirectUrl = searchParams.get('redirect') || '/admin';
+  const redirectUrl = searchParams.get('redirect') || '/vibe';
 
   const [loading, setLoading] = useState(false);
   const [showPassword, setShowPassword] = useState(false);
@@ -85,15 +85,16 @@ function AdminLoginContent() {
 
           <div>
             <label className="form-label flex items-center space-x-2">
-              <Mail size={16} />
-              <span>{t('email')}</span>
+              <User size={16} />
+              <span>{t('username')}</span>
             </label>
             <input
-              type="email"
+              type="text"
+              autoComplete="username"
               value={formData.email}
               onChange={(e) => setFormData({ ...formData, email: e.target.value })}
               className="form-input"
-              placeholder="admin@rahapremium.com"
+              placeholder="Enter admin username"
               required
             />
           </div>

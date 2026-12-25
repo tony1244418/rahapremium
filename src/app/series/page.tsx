@@ -2,12 +2,13 @@
 
 import React, { useState, useEffect } from 'react';
 import MainLayout from '@/components/MainLayout';
-import ProtectedRoute from '@/components/ProtectedRoute';
 import { useLanguage } from '@/contexts/LanguageContext';
 import { useAuth } from '@/contexts/AuthContext';
-import { Tv, Play, Star, Clock, Users, Search, Filter, Grid, List } from 'lucide-react';
+import { usePlatformControls } from '@/contexts/PlatformControlContext';
+import { Tv, Play, Star, Clock, Users, Search, Filter, Grid, List, Lock } from 'lucide-react';
 import { motion } from 'framer-motion';
 import { subscribeToSeries } from '@/lib/content-management';
+import { isContentFree } from '@/lib/subscriptions';
 import { Series } from '@/types';
 import Link from 'next/link';
 import { Loading } from '@/components/ui/Loading';
@@ -15,7 +16,8 @@ import { VideoThumbnail } from '@/components/VideoThumbnail';
 
 export default function SeriesPage() {
   const { t } = useLanguage();
-  const { user } = useAuth();
+  const { user, adminUser } = useAuth();
+  const { toggles: platformToggles } = usePlatformControls();
   const [series, setSeries] = useState<Series[]>([]);
   const [filteredSeries, setFilteredSeries] = useState<Series[]>([]);
   const [loading, setLoading] = useState(true);
@@ -64,24 +66,21 @@ export default function SeriesPage() {
 
   if (loading) {
     return (
-      <ProtectedRoute allowAnonymousWhenFree>
-        <MainLayout>
-          <div className="container-mobile flex items-center justify-center min-h-96">
-            <div className="text-center">
-              <div className="relative">
-                <div className="absolute inset-0 water-ripple"></div>
-                <Loading size="lg" text="Loading series..." variant="splash" />
-              </div>
+      <MainLayout>
+        <div className="container-mobile flex items-center justify-center min-h-96">
+          <div className="text-center">
+            <div className="relative">
+              <div className="absolute inset-0 water-ripple"></div>
+              <Loading size="lg" text="Loading series..." variant="splash" />
             </div>
           </div>
-        </MainLayout>
-      </ProtectedRoute>
+        </div>
+      </MainLayout>
     );
   }
 
   return (
-    <ProtectedRoute allowAnonymousWhenFree>
-      <MainLayout>
+    <MainLayout>
         <div className="container-mobile space-y-8">
           {/* Header */}
           <div className="text-center py-6">
@@ -155,8 +154,8 @@ export default function SeriesPage() {
                   : 'Try adjusting your search criteria'
                 }
               </p>
-              {user && (
-                <Link href="/admin" className="button-primary">
+              {adminUser && (
+                <Link href="/vibe" className="button-primary">
                   Admin Panel
                 </Link>
               )}
@@ -213,10 +212,20 @@ export default function SeriesPage() {
                     </div>
 
                     {/* Series Info Overlay */}
-                    <div className="absolute top-2 left-2">
+                    <div className="absolute top-2 left-2 flex items-center gap-1.5">
                       <span className="text-xs bg-blue-500/20 text-blue-400 px-2 py-1 rounded">
                         SERIES
                       </span>
+                      {platformToggles.allContentFree || isContentFree(seriesItem) ? (
+                        <span className="text-[10px] px-2 py-0.5 rounded font-bold bg-green-500/80 text-white shadow">
+                          FREE
+                        </span>
+                      ) : (
+                        <span className="text-[10px] px-2 py-0.5 rounded font-bold bg-amber-500/90 text-white shadow inline-flex items-center gap-1">
+                          <Lock size={10} />
+                          PAID
+                        </span>
+                      )}
                     </div>
                     <div className="absolute top-2 right-2">
                       <div className="flex items-center space-x-1 bg-black/50 rounded px-2 py-1">
@@ -303,6 +312,5 @@ export default function SeriesPage() {
           )}
         </div>
       </MainLayout>
-    </ProtectedRoute>
   );
 }

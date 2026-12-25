@@ -66,6 +66,13 @@ export const UniversalVideoPlayer: React.FC<UniversalVideoPlayerProps> = ({
     return videoUrl;
   };
 
+  // Direct video files (.mp4, .webm, etc. such as Cloudflare R2 URLs) must render in a native <video> tag
+  const isDirectVideoFile = (url: string): boolean => {
+    if (!url) return false;
+    const clean = url.split('?')[0].split('#')[0].toLowerCase();
+    return /\.(mp4|m4v|webm|ogg|ogv|mov|mkv)$/.test(clean);
+  };
+
   useEffect(() => {
     if (isOpen) {
       setIsLoading(true);
@@ -545,32 +552,56 @@ export const UniversalVideoPlayer: React.FC<UniversalVideoPlayerProps> = ({
             </div>
           )}
 
-          {/* Video Content - Iframe Embed */}
+          {/* Video Content - Native <video> for direct MP4/R2 files, <iframe> for embeds */}
           {!error && (
             <div className="relative w-full h-full">
-              <iframe
-                ref={iframeRef}
-                src={getEmbedUrl()}
-                className="w-full h-full"
-                frameBorder="0"
-                allowFullScreen
-                allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture; web-share; fullscreen"
-                sandbox="allow-scripts allow-same-origin allow-presentation allow-popups allow-popups-to-escape-sandbox"
-                onLoad={handleIframeLoad}
-                onError={handleIframeError}
-                title={movie.title}
-                style={{
-                  touchAction: 'manipulation',
-                  WebkitTouchCallout: 'none',
-                  border: 'none',
-                  outline: 'none',
-                }}
-              />
+              {isDirectVideoFile(videoUrl) ? (
+                <video
+                  src={getEmbedUrl()}
+                  poster={movie.thumbnailUrl || undefined}
+                  className="w-full h-full bg-black"
+                  controls
+                  autoPlay
+                  playsInline
+                  preload="metadata"
+                  crossOrigin="anonymous"
+                  controlsList="nodownload"
+                  onLoadedMetadata={handleIframeLoad}
+                  onCanPlay={handleIframeLoad}
+                  onLoadedData={handleIframeLoad}
+                  onError={handleIframeError}
+                  style={{
+                    touchAction: 'manipulation',
+                    WebkitTouchCallout: 'none',
+                  }}
+                >
+                  Your browser does not support the video tag.
+                </video>
+              ) : (
+                <iframe
+                  ref={iframeRef}
+                  src={getEmbedUrl()}
+                  className="w-full h-full"
+                  frameBorder="0"
+                  allowFullScreen
+                  allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture; web-share; fullscreen"
+                  sandbox="allow-scripts allow-same-origin allow-presentation allow-popups allow-popups-to-escape-sandbox"
+                  onLoad={handleIframeLoad}
+                  onError={handleIframeError}
+                  title={movie.title}
+                  style={{
+                    touchAction: 'manipulation',
+                    WebkitTouchCallout: 'none',
+                    border: 'none',
+                    outline: 'none',
+                  }}
+                />
+              )}
             </div>
           )}
 
-          {/* Click to Focus Overlay - Helps users interact with video player */}
-          {!isLoading && isVideoLoaded && !showControls && (
+          {/* Click to Focus Overlay - Only for iframe players */}
+          {!isLoading && isVideoLoaded && !showControls && !isDirectVideoFile(videoUrl) && (
             <div 
               className="absolute inset-0 z-5 cursor-pointer"
               onClick={focusIframe}
@@ -658,9 +689,9 @@ export const UniversalVideoPlayer: React.FC<UniversalVideoPlayerProps> = ({
             </div>
           )}
 
-          {/* Enhanced Controls Overlay */}
+          {/* Enhanced Controls Overlay - Only for iframe players */}
           <AnimatePresence>
-            {showControls && !error && (
+            {showControls && !error && !isDirectVideoFile(videoUrl) && (
               <motion.div
                 initial={{ opacity: 0 }}
                 animate={{ opacity: 1 }}

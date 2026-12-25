@@ -37,7 +37,7 @@ export default function AdminHeader({ onMenuClick }: AdminHeaderProps) {
           </button>
 
           {/* Logo */}
-          <Link href="/admin" className="flex items-center space-x-2">
+          <Link href="/vibe" className="flex items-center space-x-2">
             <div className="w-8 h-8 relative">
               <div className="w-8 h-8 bg-red-gradient rounded-lg flex items-center justify-center">
                 <Shield size={20} className="text-white" />

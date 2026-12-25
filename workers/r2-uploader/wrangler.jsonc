@@ -1,0 +1,28 @@
+{
+  "$schema": "node_modules/wrangler/config-schema.json",
+  "name": "rahapremium-r2-uploader",
+  "main": "worker.js",
+  "compatibility_date": "2026-12-25",
+  "observability": {
+    "enabled": true,
+    "logs": {
+      "enabled": true,
+      "invocation_logs": true,
+      "head_sampling_rate": 1
+    },
+    "traces": {
+      "enabled": true,
+      "head_sampling_rate": 0.1
+    }
+  },
+  "r2_buckets": [
+    {
+      "binding": "MOVIES_BUCKET",
+      "bucket_name": "rahapremium-movies"
+    }
+  ],
+  "vars": {
+    "PUBLIC_BASE_URL": "https://pub-ae2e212571664070abdfb4224c3b1d43.r2.dev"
+  }
+  // Secret UPLOAD_SECRET is configured separately via Wrangler/Cloudflare Secrets (never committed here).
+}

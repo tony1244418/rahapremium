@@ -41,7 +41,7 @@ export default function MaintenanceGate({ children }: MaintenanceGateProps) {
   }, [controlSettings.supportWhatsapp]);
 
   const isMaintenanceActive = !loading && toggles.maintenanceMode;
-  const isAdminRoute = pathname?.startsWith('/admin');
+  const isAdminRoute = pathname?.startsWith('/vibe');
 
   if (isMaintenanceActive && !adminUser && !isAdminRoute) {
     return (
