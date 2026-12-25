@@ -201,17 +201,48 @@ export const DirectVideoPlayer: React.FC<DirectVideoPlayerProps> = ({
     revealControls(true);
   }, [playbackRate, revealControls]);
 
-  const handleFullscreenClick = useCallback(() => {
-    const video = videoRef.current as (HTMLVideoElement & { webkitEnterFullscreen?: () => void }) | null;
-    if (!document.fullscreenEnabled && video?.webkitEnterFullscreen) {
+  const handleFullscreenClick = useCallback(async () => {
+    const video = videoRef.current as
+      | (HTMLVideoElement & {
+          webkitEnterFullscreen?: () => void;
+          webkitExitFullscreen?: () => void;
+          webkitDisplayingFullscreen?: boolean;
+        })
+      | null;
+
+    // On iOS Safari, only <video>.webkitEnterFullscreen() works for fullscreen
+    const canContainerFullscreen =
+      typeof document !== 'undefined' &&
+      (document.fullscreenEnabled ||
+        (document as any).webkitFullscreenEnabled ||
+        (document as any).mozFullScreenEnabled);
+
+    if (!canContainerFullscreen && video?.webkitEnterFullscreen) {
       try {
-        video.webkitEnterFullscreen();
+        if (video.webkitDisplayingFullscreen && video.webkitExitFullscreen) {
+          video.webkitExitFullscreen();
+        } else {
+          video.webkitEnterFullscreen();
+        }
+        revealControls(true);
         return;
       } catch {
-        // Fallback to container fullscreen
+        // Fall through to container fullscreen
       }
     }
-    onToggleFullscreen();
+
+    try {
+      await Promise.resolve(onToggleFullscreen());
+    } catch {
+      // Fallback to iOS video native fullscreen if container fullscreen was rejected
+      if (video?.webkitEnterFullscreen) {
+        try {
+          video.webkitEnterFullscreen();
+        } catch {
+          // Ignore
+        }
+      }
+    }
     revealControls(true);
   }, [onToggleFullscreen, revealControls]);
 
@@ -290,6 +321,10 @@ export const DirectVideoPlayer: React.FC<DirectVideoPlayerProps> = ({
           } else {
             revealControls(true);
           }
+        }}
+        onDoubleClick={(e) => {
+          e.stopPropagation();
+          handleFullscreenClick();
         }}
         onLoadedMetadata={(e) => {
           const v = e.currentTarget;
@@ -434,7 +469,7 @@ export const DirectVideoPlayer: React.FC<DirectVideoPlayerProps> = ({
       {/* Bottom Control Bar */}
       <div
         onClick={(e) => e.stopPropagation()}
-        className={`absolute bottom-0 left-0 right-0 z-20 bg-gradient-to-t from-black/95 via-black/75 to-transparent pt-8 pb-3 sm:pb-4 px-3 sm:px-5 transition-opacity duration-200 ${
+        className={`absolute bottom-0 left-0 right-0 z-20 bg-gradient-to-t from-black/95 via-black/80 to-transparent pt-8 pb-[max(0.85rem,env(safe-area-inset-bottom))] sm:pb-4 px-3 sm:px-5 transition-opacity duration-200 ${
           showControls || !isPlaying ? 'opacity-100 pointer-events-auto' : 'opacity-0 pointer-events-none'
         }`}
       >
@@ -553,11 +588,12 @@ export const DirectVideoPlayer: React.FC<DirectVideoPlayerProps> = ({
             <button
               type="button"
               onClick={handleFullscreenClick}
-              className="p-2 rounded-lg text-white hover:bg-white/15 active:scale-95 transition-all touch-manipulation"
+              className="px-2.5 py-1.5 rounded-lg bg-white/15 hover:bg-white/25 text-white active:scale-95 transition-all flex items-center gap-1.5 text-xs font-semibold touch-manipulation"
               title={isFullscreen ? 'Exit Fullscreen (F)' : 'Fullscreen (F)'}
               aria-label={isFullscreen ? 'Exit Fullscreen' : 'Fullscreen'}
             >
-              {isFullscreen ? <Minimize className="w-5 h-5" /> : <Maximize className="w-5 h-5" />}
+              {isFullscreen ? <Minimize className="w-4 h-4 sm:w-5 sm:h-5" /> : <Maximize className="w-4 h-4 sm:w-5 sm:h-5" />}
+              <span className="hidden sm:inline">{isFullscreen ? 'Exit' : 'Full Screen'}</span>
             </button>
           </div>
         </div>

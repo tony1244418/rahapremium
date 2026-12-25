@@ -300,14 +300,59 @@ export const GoogleDriveEmbedPlayer: React.FC<GoogleDriveEmbedPlayerProps> = ({
     setIsLoading(true);
   };
 
-  const toggleFullscreen = () => {
-    const container = containerRef.current;
+  const toggleFullscreen = async () => {
+    const container = containerRef.current as
+      | (HTMLDivElement & {
+          webkitRequestFullscreen?: () => Promise<void> | void;
+          mozRequestFullScreen?: () => Promise<void> | void;
+          msRequestFullscreen?: () => Promise<void> | void;
+        })
+      | null;
     if (!container) return;
 
-    if (document.fullscreenElement) {
-      document.exitFullscreen();
-    } else {
-      container.requestFullscreen();
+    const doc = document as Document & {
+      webkitFullscreenElement?: Element;
+      mozFullScreenElement?: Element;
+      msFullscreenElement?: Element;
+      webkitExitFullscreen?: () => Promise<void> | void;
+      mozCancelFullScreen?: () => Promise<void> | void;
+      msExitFullscreen?: () => Promise<void> | void;
+    };
+
+    const currentFs =
+      doc.fullscreenElement ||
+      doc.webkitFullscreenElement ||
+      doc.mozFullScreenElement ||
+      doc.msFullscreenElement;
+
+    try {
+      if (currentFs) {
+        if (doc.exitFullscreen) await doc.exitFullscreen();
+        else if (doc.webkitExitFullscreen) await doc.webkitExitFullscreen();
+        else if (doc.mozCancelFullScreen) await doc.mozCancelFullScreen();
+        else if (doc.msExitFullscreen) await doc.msExitFullscreen();
+        try {
+          (screen.orientation as any)?.unlock?.();
+        } catch {}
+      } else {
+        if (container.requestFullscreen) await container.requestFullscreen();
+        else if (container.webkitRequestFullscreen) await container.webkitRequestFullscreen();
+        else if (container.mozRequestFullScreen) await container.mozRequestFullScreen();
+        else if (container.msRequestFullscreen) await container.msRequestFullscreen();
+        try {
+          await (screen.orientation as any)?.lock?.('landscape');
+        } catch {}
+      }
+    } catch {
+      // Fallback: try native video fullscreen (iOS Safari)
+      const video = container.querySelector('video') as
+        | (HTMLVideoElement & { webkitEnterFullscreen?: () => void })
+        | null;
+      if (video?.webkitEnterFullscreen) {
+        try {
+          video.webkitEnterFullscreen();
+        } catch {}
+      }
     }
   };
 
@@ -315,14 +360,34 @@ export const GoogleDriveEmbedPlayer: React.FC<GoogleDriveEmbedPlayerProps> = ({
     onClose();
   };
 
-  // Fullscreen change handler
+  // Fullscreen change handler (standard + WebKit/Mozilla/MS)
   useEffect(() => {
     const handleFullscreenChange = () => {
-      setIsFullscreen(!!document.fullscreenElement);
+      const doc = document as Document & {
+        webkitFullscreenElement?: Element;
+        mozFullScreenElement?: Element;
+        msFullscreenElement?: Element;
+      };
+      setIsFullscreen(
+        !!(
+          doc.fullscreenElement ||
+          doc.webkitFullscreenElement ||
+          doc.mozFullScreenElement ||
+          doc.msFullscreenElement
+        )
+      );
     };
 
     document.addEventListener('fullscreenchange', handleFullscreenChange);
-    return () => document.removeEventListener('fullscreenchange', handleFullscreenChange);
+    document.addEventListener('webkitfullscreenchange', handleFullscreenChange);
+    document.addEventListener('mozfullscreenchange', handleFullscreenChange);
+    document.addEventListener('MSFullscreenChange', handleFullscreenChange);
+    return () => {
+      document.removeEventListener('fullscreenchange', handleFullscreenChange);
+      document.removeEventListener('webkitfullscreenchange', handleFullscreenChange);
+      document.removeEventListener('mozfullscreenchange', handleFullscreenChange);
+      document.removeEventListener('MSFullscreenChange', handleFullscreenChange);
+    };
   }, []);
 
   if (!isOpen) return null;
@@ -333,7 +398,7 @@ export const GoogleDriveEmbedPlayer: React.FC<GoogleDriveEmbedPlayerProps> = ({
         initial={{ opacity: 0 }}
         animate={{ opacity: 1 }}
         exit={{ opacity: 0 }}
-        className="fixed inset-0 z-50 bg-black flex items-center justify-center"
+        className="fixed inset-0 z-[9999] h-[100dvh] w-screen bg-black flex items-center justify-center"
         onClick={handleClose}
         onMouseMove={handleMouseMove}
       >
@@ -497,8 +562,22 @@ export const GoogleDriveEmbedPlayer: React.FC<GoogleDriveEmbedPlayerProps> = ({
                     </button>
                   )}
                   <button
+                    type="button"
+                    onClick={toggleFullscreen}
+                    className="p-2 sm:p-2.5 bg-white/15 hover:bg-white/25 text-white rounded-lg transition-colors flex items-center gap-1.5 text-xs font-semibold touch-manipulation"
+                    title={isFullscreen ? 'Exit Fullscreen (F)' : 'Fullscreen (F)'}
+                    aria-label={isFullscreen ? 'Exit Fullscreen' : 'Fullscreen'}
+                  >
+                    {isFullscreen ? (
+                      <Minimize className="w-4 h-4 sm:w-5 sm:h-5" />
+                    ) : (
+                      <Maximize className="w-4 h-4 sm:w-5 sm:h-5" />
+                    )}
+                    <span className="hidden sm:inline">{isFullscreen ? 'Exit Fullscreen' : 'Full Screen'}</span>
+                  </button>
+                  <button
                     onClick={handleClose}
-                    className="p-1 sm:p-2 bg-black/50 text-white rounded-full hover:bg-black/70 transition-colors ml-2"
+                    className="p-1 sm:p-2 bg-black/50 text-white rounded-full hover:bg-black/70 transition-colors ml-1"
                   >
                     <X className="w-4 h-4 sm:w-6 sm:h-6" />
                   </button>
