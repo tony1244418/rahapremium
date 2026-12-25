@@ -276,103 +276,17 @@ export default function ContentForm({ isOpen, onClose, onSubmit, type, editData,
               </div>
 
               <div>
-                <label className="form-label">Thumbnail URL *</label>
+                <label className="form-label">Thumbnail Image (Upload or Paste URL) *</label>
                 <ImageUploadInput
                   value={formData.thumbnailUrl || ''}
                   onChange={(url) => handleInputChange('thumbnailUrl', url)}
                   className={`form-input ${errors.thumbnailUrl ? 'border-red-500' : ''}`}
-                  placeholder="https://example.com/thumbnail.jpg"
+                  placeholder="https://pub-....r2.dev/thumbnails/poster.jpg"
                 />
                 {errors.thumbnailUrl && <p className="text-red-400 text-sm mt-1">{errors.thumbnailUrl}</p>}
-                
-                {/* Help Text */}
-                <div className="mt-2 p-3 bg-blue-900/20 border border-blue-700/30 rounded-lg">
-                  <p className="text-xs text-blue-300 mb-1">
-                    <strong>How it works:</strong>
-                  </p>
-                  <ul className="text-xs text-blue-200/80 space-y-1 ml-4 list-disc">
-                    <li>The system will automatically use your <strong>video URL</strong> to create an auto-playing video thumbnail preview</li>
-                    <li>This thumbnail image URL is used as a <strong>fallback</strong> if the video preview fails to load</li>
-                    <li>It's also used for faster initial page loads and better SEO</li>
-                    <li>Upload a static image (JPG/PNG) to image hosting services below</li>
-                  </ul>
-                </div>
-                
-                {/* Image Hosting Suggestions */}
-                <div className="mt-2">
-                  <p className="text-xs text-dark-400 mb-2">Recommended image hosting:</p>
-                  <div className="flex flex-wrap gap-2">
-                    <button
-                      type="button"
-                      onClick={() => handleInputChange('thumbnailUrl', 'https://i.imgur.com/')}
-                      className="text-xs bg-dark-700 text-dark-300 px-2 py-1 rounded hover:bg-dark-600 transition-colors"
-                    >
-                      Imgur
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => handleInputChange('thumbnailUrl', 'https://ibb.co/')}
-                      className="text-xs bg-dark-700 text-dark-300 px-2 py-1 rounded hover:bg-dark-600 transition-colors"
-                    >
-                      ImgBB
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => handleInputChange('thumbnailUrl', 'https://drive.google.com/')}
-                      className="text-xs bg-dark-700 text-dark-300 px-2 py-1 rounded hover:bg-dark-600 transition-colors"
-                    >
-                      Google Drive
-                    </button>
-                  </div>
-                </div>
-                
-                {/* Thumbnail Preview */}
-                {formData.thumbnailUrl && (
-                  <div className="mt-3">
-                    <label className="form-label text-sm">Preview:</label>
-                    <div className="relative w-32 h-20 bg-dark-700 rounded-lg overflow-hidden">
-                      {/* Check if it's a video URL (M3U8, MP4, etc.) */}
-                      {formData.thumbnailUrl.includes('.m3u8') || 
-                       formData.thumbnailUrl.includes('.mp4') || 
-                       formData.thumbnailUrl.includes('video') ? (
-                        <video
-                          src={formData.thumbnailUrl}
-                          className="w-full h-full object-cover"
-                          muted
-                          loop
-                          playsInline
-                          autoPlay
-                          onError={(e) => {
-                            e.currentTarget.style.display = 'none';
-                            e.currentTarget.nextElementSibling?.classList.remove('hidden');
-                          }}
-                        >
-                          {formData.thumbnailUrl.includes('.m3u8') && (
-                            <source src={formData.thumbnailUrl} type="application/x-mpegURL" />
-                          )}
-                        </video>
-                      ) : (
-                        <img
-                          src={formData.thumbnailUrl}
-                          alt="Thumbnail preview"
-                          className="w-full h-full object-cover"
-                          onError={(e) => {
-                            e.currentTarget.style.display = 'none';
-                            e.currentTarget.nextElementSibling?.classList.remove('hidden');
-                          }}
-                        />
-                      )}
-                      <div className="w-full h-full flex items-center justify-center hidden">
-                        <ImageIcon size={24} className="text-dark-500" />
-                      </div>
-                    </div>
-                    <p className="text-xs text-dark-400 mt-1">
-                      {formData.thumbnailUrl.includes('.m3u8') || formData.thumbnailUrl.includes('.mp4') 
-                        ? 'Video preview (auto-playing)' 
-                        : 'Thumbnail preview'}
-                    </p>
-                  </div>
-                )}
+                <p className="text-xs text-dark-400 mt-1.5">
+                  Uploaded thumbnail images are saved directly to your Cloudflare R2 storage and auto-fill the URL above.
+                </p>
               </div>
             </div>
 

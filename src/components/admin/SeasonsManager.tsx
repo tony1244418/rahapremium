@@ -18,6 +18,7 @@ import {
 } from 'lucide-react';
 import { motion, AnimatePresence } from 'framer-motion';
 import { Season, Episode, Series, VideoQuality } from '@/types';
+import { ImageUploadInput } from '@/components/ui/ImageUploadInput';
 import { useLanguage } from '@/contexts/LanguageContext';
 import { 
   addSeason, 
@@ -635,10 +636,9 @@ export default function SeasonsManager({ isOpen, onClose, series }: SeasonsManag
                   </div>
                   <div>
                     <label className="form-label">{t('thumbnailUrl')}</label>
-                    <input
-                      type="url"
+                    <ImageUploadInput
                       value={seasonForm.thumbnailUrl}
-                      onChange={(e) => setSeasonForm(prev => ({ ...prev, thumbnailUrl: e.target.value }))}
+                      onChange={(url) => setSeasonForm(prev => ({ ...prev, thumbnailUrl: url }))}
                       className="form-input"
                       placeholder="https://example.com/thumbnail.jpg"
                     />
@@ -741,10 +741,9 @@ export default function SeasonsManager({ isOpen, onClose, series }: SeasonsManag
                   </div>
                   <div>
                     <label className="form-label">{t('thumbnailUrl')}</label>
-                    <input
-                      type="url"
+                    <ImageUploadInput
                       value={episodeForm.thumbnailUrl}
-                      onChange={(e) => setEpisodeForm(prev => ({ ...prev, thumbnailUrl: e.target.value }))}
+                      onChange={(url) => setEpisodeForm(prev => ({ ...prev, thumbnailUrl: url }))}
                       className="form-input"
                       placeholder="https://example.com/thumbnail.jpg"
                     />
